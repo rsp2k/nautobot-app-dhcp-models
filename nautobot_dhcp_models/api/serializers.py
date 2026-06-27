@@ -1,9 +1,60 @@
 """API serializers for nautobot_dhcp_models."""
 
+from drf_spectacular.utils import extend_schema_field
 from nautobot.apps.api import NautobotModelSerializer
 from rest_framework import serializers
 
 from nautobot_dhcp_models import models
+from nautobot_dhcp_models.bitemporal import BITEMPORAL_ENABLED
+
+
+@extend_schema_field(
+    {
+        "type": "object",
+        "nullable": True,
+        "readOnly": True,
+        "description": "A half-open time window [lower, upper). A null bound is unbounded (-inf / +inf).",
+        "properties": {
+            "lower": {"type": "string", "format": "date-time", "nullable": True},
+            "upper": {"type": "string", "format": "date-time", "nullable": True},
+        },
+    }
+)
+class BeliefWindowField(serializers.Field):
+    """Read-only representation of a PostgreSQL ``tstzrange`` window.
+
+    ``valid_during`` and ``recorded_during`` are managed by the bitemporal
+    sequenced-amend logic, never written through the API, so this field is
+    read-only. drf-spectacular cannot infer a schema for ``DateTimeRangeField``
+    (it logs a W002 and falls back to "string"); annotating the field gives the
+    OpenAPI schema an accurate object type.
+    """
+
+    def to_representation(self, value):
+        """Render the range as ``{lower, upper}`` ISO-8601 timestamps."""
+        if value is None:
+            return None
+        return {
+            "lower": value.lower.isoformat() if value.lower is not None else None,
+            "upper": value.upper.isoformat() if value.upper is not None else None,
+        }
+
+    def to_internal_value(self, data):
+        """Read-only: never accept inbound values."""
+        raise serializers.SkipField()
+
+
+class BitemporalSerializerMixin(NautobotModelSerializer):
+    """Base serializer that types the bitemporal belief-window fields for OpenAPI.
+
+    The two range fields only exist on the model on PostgreSQL, so they are only
+    declared there; on the MySQL no-op path they are absent and ``__all__``
+    simply doesn't include them.
+    """
+
+    if BITEMPORAL_ENABLED:
+        valid_during = BeliefWindowField(read_only=True)
+        recorded_during = BeliefWindowField(read_only=True)
 
 
 class DHCPServerSerializer(NautobotModelSerializer):
@@ -32,7 +83,7 @@ class DHCPOptionDefinitionSerializer(NautobotModelSerializer):
         fields = "__all__"
 
 
-class DHCPSharedNetworkSerializer(NautobotModelSerializer):
+class DHCPSharedNetworkSerializer(BitemporalSerializerMixin):
     """DHCPSharedNetwork Serializer."""
 
     url = serializers.HyperlinkedIdentityField(
@@ -46,7 +97,7 @@ class DHCPSharedNetworkSerializer(NautobotModelSerializer):
         fields = "__all__"
 
 
-class DHCPScopeSerializer(NautobotModelSerializer):
+class DHCPScopeSerializer(BitemporalSerializerMixin):
     """DHCPScope Serializer."""
 
     url = serializers.HyperlinkedIdentityField(view_name="plugins-api:nautobot_dhcp_models-api:dhcpscope-detail")
@@ -58,7 +109,7 @@ class DHCPScopeSerializer(NautobotModelSerializer):
         fields = "__all__"
 
 
-class DHCPPoolSerializer(NautobotModelSerializer):
+class DHCPPoolSerializer(BitemporalSerializerMixin):
     """DHCPPool Serializer."""
 
     url = serializers.HyperlinkedIdentityField(view_name="plugins-api:nautobot_dhcp_models-api:dhcppool-detail")
@@ -70,7 +121,7 @@ class DHCPPoolSerializer(NautobotModelSerializer):
         fields = "__all__"
 
 
-class DHCPExclusionSerializer(NautobotModelSerializer):
+class DHCPExclusionSerializer(BitemporalSerializerMixin):
     """DHCPExclusion Serializer."""
 
     url = serializers.HyperlinkedIdentityField(view_name="plugins-api:nautobot_dhcp_models-api:dhcpexclusion-detail")
@@ -82,7 +133,7 @@ class DHCPExclusionSerializer(NautobotModelSerializer):
         fields = "__all__"
 
 
-class DHCPReservationSerializer(NautobotModelSerializer):
+class DHCPReservationSerializer(BitemporalSerializerMixin):
     """DHCPReservation Serializer."""
 
     url = serializers.HyperlinkedIdentityField(view_name="plugins-api:nautobot_dhcp_models-api:dhcpreservation-detail")
@@ -94,7 +145,7 @@ class DHCPReservationSerializer(NautobotModelSerializer):
         fields = "__all__"
 
 
-class DHCPClientClassSerializer(NautobotModelSerializer):
+class DHCPClientClassSerializer(BitemporalSerializerMixin):
     """DHCPClientClass Serializer."""
 
     url = serializers.HyperlinkedIdentityField(view_name="plugins-api:nautobot_dhcp_models-api:dhcpclientclass-detail")
@@ -106,7 +157,7 @@ class DHCPClientClassSerializer(NautobotModelSerializer):
         fields = "__all__"
 
 
-class DHCPOptionSerializer(NautobotModelSerializer):
+class DHCPOptionSerializer(BitemporalSerializerMixin):
     """DHCPOption Serializer."""
 
     url = serializers.HyperlinkedIdentityField(view_name="plugins-api:nautobot_dhcp_models-api:dhcpoption-detail")
@@ -118,7 +169,7 @@ class DHCPOptionSerializer(NautobotModelSerializer):
         fields = "__all__"
 
 
-class DHCPLeaseSerializer(NautobotModelSerializer):
+class DHCPLeaseSerializer(BitemporalSerializerMixin):
     """DHCPLease Serializer."""
 
     url = serializers.HyperlinkedIdentityField(view_name="plugins-api:nautobot_dhcp_models-api:dhcplease-detail")
