@@ -21,11 +21,13 @@ from nautobot_dhcp_models.bitemporal import (
     BitemporalQuerySet,
 )
 from nautobot_dhcp_models.choices import (
+    DHCPAllocatorChoices,
     DHCPClientClassMatchTypeChoices,
     DHCPDdnsConflictModeChoices,
     DHCPDdnsReplaceClientNameChoices,
     DHCPIdentifierTypeChoices,
     DHCPLeaseStateChoices,
+    DHCPLeaseTypeChoices,
     DHCPOptionDataTypeChoices,
     DHCPReservationTypeChoices,
     DHCPScopeStateChoices,
@@ -33,6 +35,16 @@ from nautobot_dhcp_models.choices import (
 )
 
 IPV4 = IPAddressVersionChoices.VERSION_4
+IPV6 = IPAddressVersionChoices.VERSION_6
+
+# Identifier types valid for a DHCPv6 reservation (no MS client-id/circuit-id).
+V6_RESERVATION_IDENTIFIERS = (
+    DHCPIdentifierTypeChoices.DUID,
+    DHCPIdentifierTypeChoices.FLEX_ID,
+    DHCPIdentifierTypeChoices.HW_ADDRESS,
+)
+# Prefix-length bounds: an IPv6 prefix is 0-128 bits.
+PREFIX_LENGTH_VALIDATORS = [MinValueValidator(0), MaxValueValidator(128)]
 
 # Lease-time bounds (seconds): RFC 2131 uses a 32-bit unsigned field.
 LEASE_TIME_VALIDATORS = [MinValueValidator(1), MaxValueValidator(4294967295)]
@@ -280,7 +292,7 @@ class DHCPScope(BitemporalMixin, PrimaryModel):
         default=IPV4,
         editable=False,
         db_index=True,
-        help_text="IP family, derived from prefix. 4 in v1.",
+        help_text="IP family (4 or 6), derived from the prefix.",
     )
     # Lease timers.
     default_lease_time = models.PositiveIntegerField(
@@ -291,9 +303,61 @@ class DHCPScope(BitemporalMixin, PrimaryModel):
     max_lease_time = models.PositiveIntegerField(null=True, blank=True, validators=LEASE_TIME_VALIDATORS)
     renew_timer = models.PositiveIntegerField(null=True, blank=True, help_text="T1 (seconds).")
     rebind_timer = models.PositiveIntegerField(null=True, blank=True, help_text="T2 (seconds).")
+    preferred_lifetime = models.PositiveIntegerField(
+        null=True,
+        blank=True,
+        validators=LEASE_TIME_VALIDATORS,
+        help_text="DHCPv6 preferred lifetime (seconds); the address/prefix is preferred until this elapses.",
+    )
     # Selection / behavior.
     match_client_id = models.BooleanField(null=True, blank=True)
     authoritative = models.BooleanField(null=True, blank=True)
+    rapid_commit = models.BooleanField(
+        null=True,
+        blank=True,
+        help_text="DHCPv6 2-message (Solicit/Reply) rapid-commit exchange.",
+    )
+    # DHCPv6 subnet selection -- how a relayed/PD request reaches this subnet.
+    relay_addresses = models.JSONField(
+        blank=True,
+        default=list,
+        help_text="Kea subnet 'relay' ip-addresses: list of relay agent addresses that select this subnet.",
+    )
+    interface = models.CharField(
+        max_length=CHARFIELD_MAX_LENGTH,
+        blank=True,
+        help_text="Server interface this subnet is reachable on (Kea 'interface'; directly-connected clients).",
+    )
+    interface_id = models.CharField(
+        max_length=CHARFIELD_MAX_LENGTH,
+        blank=True,
+        help_text="DHCPv6 interface-id (option 18) selecting this subnet for relayed traffic (Kea 'interface-id').",
+    )
+    # Allocation strategy (Kea allocator / pd-allocator).
+    allocator = models.CharField(
+        max_length=16,
+        choices=DHCPAllocatorChoices,
+        blank=True,
+        help_text="Address allocation strategy (Kea 'allocator').",
+    )
+    pd_allocator = models.CharField(
+        max_length=16,
+        choices=DHCPAllocatorChoices,
+        blank=True,
+        help_text="Prefix-delegation allocation strategy (Kea 'pd-allocator').",
+    )
+    # Reservation mode (controls whether in-subnet / out-of-pool reserved
+    # addresses and prefixes are honored; required for out-of-pool PD reservations).
+    reservations_in_subnet = models.BooleanField(
+        null=True,
+        blank=True,
+        help_text="Honor host reservations for addresses/prefixes inside this subnet (Kea 'reservations-in-subnet').",
+    )
+    reservations_out_of_pool = models.BooleanField(
+        null=True,
+        blank=True,
+        help_text="Reserved addresses/prefixes lie outside the dynamic pools (Kea 'reservations-out-of-pool').",
+    )
     # PXE / boot.
     next_server = models.GenericIPAddressField(protocol="IPv4", null=True, blank=True, help_text="siaddr.")
     server_hostname = models.CharField(max_length=CHARFIELD_MAX_LENGTH, blank=True, help_text="sname.")
@@ -334,13 +398,24 @@ class DHCPScope(BitemporalMixin, PrimaryModel):
         return f"{self.name or self.prefix} @ {self.server}"
 
     def clean(self):
-        """Enforce IPv4-only in v1 and derive the family discriminator."""
+        """Derive the family discriminator and soft-validate family-specific fields."""
         super().clean()
         if self.prefix_id is None:
             return
-        if self.prefix.ip_version != IPV4:
-            raise ValidationError({"prefix": "v1 supports IPv4 prefixes only."})
         self.family = self.prefix.ip_version
+        if self.family == IPV6:
+            # BOOTP/PXE siaddr/sname/file are DHCPv4-only; v6 network boot uses
+            # option 59 (Boot File URL), carried as a DHCPOption, not these columns.
+            v4_only = {
+                "next_server": self.next_server,
+                "server_hostname": self.server_hostname,
+                "boot_file_name": self.boot_file_name,
+            }
+            offenders = [name for name, value in v4_only.items() if value]
+            if offenders:
+                raise ValidationError(
+                    {name: "Not applicable to an IPv6 scope (DHCPv4 BOOTP/PXE field)." for name in offenders}
+                )
 
     def save(self, *args, **kwargs):
         """Ensure model validation runs on direct ORM writes (mirrors ARecord)."""
@@ -383,6 +458,12 @@ class DHCPPool(BitemporalMixin, PrimaryModel):
     def __str__(self):
         return f"{self.start_address} - {self.end_address}"
 
+    def save(self, *args, **kwargs):
+        """Inherit the family discriminator from the owning scope."""
+        if self.scope_id is not None:
+            self.family = self.scope.family
+        return super().save(*args, **kwargs)
+
 
 @extras_features(*COMMON_EXTRAS)
 class DHCPExclusion(BitemporalMixin, PrimaryModel):
@@ -405,6 +486,12 @@ class DHCPExclusion(BitemporalMixin, PrimaryModel):
 
     def __str__(self):
         return f"exclude {self.start_address} - {self.end_address}"
+
+    def save(self, *args, **kwargs):
+        """Inherit the family discriminator from the owning scope."""
+        if self.scope_id is not None:
+            self.family = self.scope.family
+        return super().save(*args, **kwargs)
 
 
 @extras_features(*COMMON_EXTRAS)
@@ -432,6 +519,11 @@ class DHCPReservation(BitemporalMixin, PrimaryModel):
         blank=True,
         help_text="When identifier_type=client-id/flex-id/circuit-id.",
     )
+    duid = models.CharField(
+        max_length=255,
+        blank=True,
+        help_text="DHCPv6 DUID (identifier_type=duid). Kept distinct from client_id.",
+    )
     hostname = models.CharField(max_length=CHARFIELD_MAX_LENGTH, blank=True)
     reservation_type = models.CharField(
         max_length=8,
@@ -456,13 +548,15 @@ class DHCPReservation(BitemporalMixin, PrimaryModel):
         return f"{self.ip_address} -> {self.mac_address or self.client_id}"
 
     def clean(self):
-        """Enforce IPv4-only in v1 and derive the family discriminator."""
+        """Derive the family discriminator and check the identifier type fits the family."""
         super().clean()
         if self.ip_address_id is None:
             return
-        if self.ip_address.ip_version != IPV4:
-            raise ValidationError({"ip_address": "v1 supports IPv4 reservations only."})
         self.family = self.ip_address.ip_version
+        if self.family == IPV6 and self.identifier_type not in V6_RESERVATION_IDENTIFIERS:
+            raise ValidationError(
+                {"identifier_type": "An IPv6 reservation must be keyed by duid, flex-id, or hw-address."}
+            )
 
     def save(self, *args, **kwargs):
         """Ensure model validation runs on direct ORM writes."""
@@ -471,7 +565,7 @@ class DHCPReservation(BitemporalMixin, PrimaryModel):
 
 
 # Parent FKs a DHCPOption may attach to; exactly one is non-null per row.
-DHCP_OPTION_PARENTS = ("server", "shared_network", "scope", "pool", "reservation", "client_class")
+DHCP_OPTION_PARENTS = ("server", "shared_network", "scope", "pool", "pd_pool", "reservation", "client_class")
 
 
 def _exactly_one_option_parent_q():
@@ -488,9 +582,9 @@ class DHCPOption(BitemporalMixin, PrimaryModel):
     """An option value applied at one of six levels.
 
     Microsoft and Kea both attach options at server / shared-network / scope /
-    pool / reservation / class scope. We model that as a single table with six
-    nullable parent FKs and an exactly-one-parent constraint, so options are
-    queryable ("everywhere code 6 is set") and diffable across vendors.
+    pool / pd-pool / reservation / class scope. We model that as a single table
+    with seven nullable parent FKs and an exactly-one-parent constraint, so
+    options are queryable ("everywhere code 6 is set") and diffable across vendors.
     """
 
     natural_key_field_names = (*DHCP_OPTION_PARENTS, "option_definition")
@@ -501,6 +595,9 @@ class DHCPOption(BitemporalMixin, PrimaryModel):
     )
     scope = models.ForeignKey(to=DHCPScope, on_delete=models.PROTECT, null=True, blank=True, related_name="options")
     pool = models.ForeignKey(to=DHCPPool, on_delete=models.PROTECT, null=True, blank=True, related_name="options")
+    pd_pool = models.ForeignKey(
+        to="DHCPPrefixDelegationPool", on_delete=models.PROTECT, null=True, blank=True, related_name="options"
+    )
     reservation = models.ForeignKey(
         to=DHCPReservation, on_delete=models.PROTECT, null=True, blank=True, related_name="options"
     )
@@ -634,8 +731,26 @@ class DHCPLease(BitemporalMixin, PrimaryModel):
     )
     mac_address = models.CharField(max_length=17, blank=True)
     client_id = models.CharField(max_length=255, blank=True)
-    duid = models.CharField(max_length=255, blank=True, help_text="IPv6 DUID (reserved for later).")
+    duid = models.CharField(max_length=255, blank=True, help_text="DHCPv6 DUID of the leasing client.")
+    iaid = models.CharField(
+        max_length=32,
+        blank=True,
+        help_text="DHCPv6 Identity Association ID (IAID) -- distinguishes a client's multiple IAs.",
+    )
     hostname = models.CharField(max_length=CHARFIELD_MAX_LENGTH, blank=True)
+    lease_type = models.CharField(
+        max_length=4,
+        choices=DHCPLeaseTypeChoices,
+        default=DHCPLeaseTypeChoices.NA,
+        db_index=True,
+        help_text="Binding type. v4 is always 'na'; v6 may be na/ta/pd. For pd, ip_address holds the prefix base.",
+    )
+    prefix_length = models.PositiveSmallIntegerField(
+        null=True,
+        blank=True,
+        validators=PREFIX_LENGTH_VALIDATORS,
+        help_text="Delegated-prefix length when lease_type=pd (ip_address holds the prefix's base address).",
+    )
     lease_state = models.CharField(
         max_length=16,
         choices=DHCPLeaseStateChoices,
@@ -645,6 +760,12 @@ class DHCPLease(BitemporalMixin, PrimaryModel):
     starts = models.DateTimeField(null=True, blank=True, help_text="Lease start (wire-time lower bound).")
     expires = models.DateTimeField(null=True, blank=True, help_text="Lease expiry (wire-time upper bound).")
     valid_lifetime = models.PositiveIntegerField(null=True, blank=True, validators=LEASE_TIME_VALIDATORS)
+    preferred_lifetime = models.PositiveIntegerField(
+        null=True,
+        blank=True,
+        validators=LEASE_TIME_VALIDATORS,
+        help_text="DHCPv6 preferred lifetime (seconds).",
+    )
     # Relay context (option 82), optional.
     circuit_id = models.CharField(max_length=255, blank=True)
     remote_id = models.CharField(max_length=255, blank=True)
@@ -666,3 +787,155 @@ class DHCPLease(BitemporalMixin, PrimaryModel):
 
     def __str__(self):
         return f"{self.ip_address} ({self.lease_state})"
+
+    def save(self, *args, **kwargs):
+        """Inherit the family discriminator from the owning scope."""
+        if self.scope_id is not None:
+            self.family = self.scope.family
+        return super().save(*args, **kwargs)
+
+
+# ---------------------------------------------------------------------------
+# DHCPv6 prefix delegation (IA_PD). Address pools (DHCPPool) hand out single
+# addresses; a PD pool hands out whole *prefixes*, carrying semantics an address
+# range can't express -- hence a dedicated model rather than reusing DHCPPool.
+# ---------------------------------------------------------------------------
+
+
+@extras_features(*COMMON_EXTRAS)
+class DHCPPrefixDelegationPool(BitemporalMixin, PrimaryModel):
+    """A DHCPv6 prefix-delegation pool -- Kea ``pd-pools`` entry.
+
+    Defines the *capacity to delegate*: a delegating ``prefix``/``prefix_length``
+    (e.g. 2001:db8::/48) carved into client prefixes of ``delegated_length``
+    (e.g. /56). The owning scope supplies the routing/lifetime/allocation context
+    (relay selection, ``pd_allocator``, ``preferred_lifetime``); this model holds
+    only what gets delegated.
+    """
+
+    natural_key_field_names = ("scope", "prefix", "prefix_length", "delegated_length")
+
+    scope = models.ForeignKey(to=DHCPScope, on_delete=models.PROTECT, related_name="pd_pools")
+    prefix = VarbinaryIPField(db_index=True, help_text="Base address of the delegating prefix (e.g. 2001:db8::).")
+    prefix_length = models.PositiveSmallIntegerField(
+        validators=PREFIX_LENGTH_VALIDATORS,
+        help_text="Length of the delegating prefix (Kea 'prefix-len', e.g. 48).",
+    )
+    delegated_length = models.PositiveSmallIntegerField(
+        validators=PREFIX_LENGTH_VALIDATORS,
+        help_text="Length of each delegated client prefix (Kea 'delegated-len', e.g. 56).",
+    )
+    excluded_prefix = VarbinaryIPField(
+        null=True,
+        blank=True,
+        db_index=True,
+        help_text="RFC 6603 excluded-prefix base carved out of each delegation (optional).",
+    )
+    excluded_prefix_length = models.PositiveSmallIntegerField(
+        null=True,
+        blank=True,
+        validators=PREFIX_LENGTH_VALIDATORS,
+        help_text="Length of the excluded prefix (RFC 6603).",
+    )
+    client_class = models.ForeignKey(
+        to="DHCPClientClass",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="pd_pools",
+        help_text="Restrict this PD pool to a client class.",
+    )
+    family = models.PositiveSmallIntegerField(default=IPV6, editable=False, db_index=True)
+    description = models.TextField(blank=True)
+
+    class Meta:
+        if not BITEMPORAL_ENABLED:
+            unique_together = [["scope", "prefix", "prefix_length", "delegated_length"]]
+        verbose_name = "DHCP Prefix Delegation Pool"
+        verbose_name_plural = "DHCP Prefix Delegation Pools"
+        ordering = ("scope", "prefix", "prefix_length")
+
+    def __str__(self):
+        return f"{self.prefix}/{self.prefix_length} -> /{self.delegated_length}"
+
+    def clean(self):
+        """Validate the delegated prefix is longer (more specific) than the delegating one."""
+        super().clean()
+        if self.delegated_length is not None and self.prefix_length is not None:
+            if self.delegated_length < self.prefix_length:
+                raise ValidationError(
+                    {"delegated_length": "Delegated length must be >= the delegating prefix length."}
+                )
+
+    def save(self, *args, **kwargs):
+        """Hard-set the v6 family and run validation on direct ORM writes."""
+        self.family = IPV6
+        self.clean()
+        return super().save(*args, **kwargs)
+
+
+@extras_features(*COMMON_EXTRAS)
+class DHCPDelegatedPrefixReservation(BitemporalMixin, PrimaryModel):
+    """A reserved/known delegated prefix for a specific DHCPv6 client.
+
+    The PD analogue of ``DHCPReservation``: instead of pinning an address to a
+    client, it pins a whole delegated prefix (keyed by DUID, typically). Kept
+    flat and one-row-per-prefix so each binding has its own belief timeline; the
+    grouped "this DUID holds these prefixes" view is reconstructed at emit time.
+    """
+
+    natural_key_field_names = ("scope", "delegated_prefix", "delegated_prefix_length")
+
+    scope = models.ForeignKey(to=DHCPScope, on_delete=models.PROTECT, related_name="delegated_prefix_reservations")
+    delegated_prefix = VarbinaryIPField(db_index=True, help_text="Base address of the reserved delegated prefix.")
+    delegated_prefix_length = models.PositiveSmallIntegerField(
+        validators=PREFIX_LENGTH_VALIDATORS,
+        help_text="Length of the reserved delegated prefix.",
+    )
+    identifier_type = models.CharField(
+        max_length=20,
+        choices=DHCPIdentifierTypeChoices,
+        default=DHCPIdentifierTypeChoices.DUID,
+    )
+    duid = models.CharField(max_length=255, blank=True, help_text="When identifier_type=duid.")
+    mac_address = models.CharField(max_length=17, blank=True, help_text="When identifier_type=hw-address.")
+    client_id = models.CharField(max_length=255, blank=True, help_text="When identifier_type=flex-id.")
+    hostname = models.CharField(max_length=CHARFIELD_MAX_LENGTH, blank=True)
+    excluded_prefix = VarbinaryIPField(
+        null=True,
+        blank=True,
+        db_index=True,
+        help_text="RFC 6603 excluded-prefix base within the delegation (optional).",
+    )
+    excluded_prefix_length = models.PositiveSmallIntegerField(
+        null=True,
+        blank=True,
+        validators=PREFIX_LENGTH_VALIDATORS,
+        help_text="Length of the excluded prefix (RFC 6603).",
+    )
+    family = models.PositiveSmallIntegerField(default=IPV6, editable=False, db_index=True)
+    description = models.TextField(blank=True)
+
+    class Meta:
+        if not BITEMPORAL_ENABLED:
+            unique_together = [["scope", "delegated_prefix", "delegated_prefix_length"]]
+        verbose_name = "DHCP Delegated Prefix Reservation"
+        verbose_name_plural = "DHCP Delegated Prefix Reservations"
+        ordering = ("scope", "delegated_prefix", "delegated_prefix_length")
+
+    def __str__(self):
+        return f"{self.delegated_prefix}/{self.delegated_prefix_length} -> {self.duid or self.mac_address}"
+
+    def clean(self):
+        """Require a v6-capable identifier type."""
+        super().clean()
+        if self.identifier_type not in V6_RESERVATION_IDENTIFIERS:
+            raise ValidationError(
+                {"identifier_type": "A delegated-prefix reservation must be keyed by duid, flex-id, or hw-address."}
+            )
+
+    def save(self, *args, **kwargs):
+        """Hard-set the v6 family and run validation on direct ORM writes."""
+        self.family = IPV6
+        self.clean()
+        return super().save(*args, **kwargs)

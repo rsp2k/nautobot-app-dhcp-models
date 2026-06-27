@@ -179,6 +179,47 @@ class DHCPReservationTypeChoices(ChoiceSet):
     )
 
 
+class DHCPLeaseTypeChoices(ChoiceSet):
+    """DHCPv6 lease/binding type.
+
+    DHCPv4 leases are always address leases; the wire has no notion of type, so
+    v4 rows use ``NA`` (non-temporary address) as the neutral default. DHCPv6
+    distinguishes IA_NA (non-temporary address), IA_TA (temporary address), and
+    IA_PD (delegated prefix) -- a PD lease's ``ip_address`` holds the delegated
+    prefix's base address and ``prefix_length`` its length.
+    """
+
+    NA = "na"
+    TA = "ta"
+    PD = "pd"
+
+    CHOICES = (
+        (NA, "Non-temporary address (IA_NA)"),
+        (TA, "Temporary address (IA_TA)"),
+        (PD, "Delegated prefix (IA_PD)"),
+    )
+
+
+class DHCPAllocatorChoices(ChoiceSet):
+    """Kea subnet allocation strategy (``allocator`` / ``pd-allocator``).
+
+    Governs how the server picks the next free address (or delegated prefix)
+    from a pool. ``iterative`` walks in order (Kea default); ``random`` scatters
+    to reduce collision on concurrent allocation; ``flq`` (free-lease-queue)
+    front-loads the scan cost for very fast allocation on large pools.
+    """
+
+    ITERATIVE = "iterative"
+    RANDOM = "random"
+    FLQ = "flq"
+
+    CHOICES = (
+        (ITERATIVE, "Iterative"),
+        (RANDOM, "Random"),
+        (FLQ, "Free Lease Queue"),
+    )
+
+
 class DHCPLeaseStateChoices(ChoiceSet):
     """Lease lifecycle state.
 

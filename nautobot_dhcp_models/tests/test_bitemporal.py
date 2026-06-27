@@ -300,9 +300,11 @@ class AmendRobustnessTests(TestCase):
         )
         original_pk, original_entry, original_ip = res.pk, res.entry_id, res.ip_address
 
-        # amend to an IPv6 address -> clean() rejects it inside _sequenced_amend.
+        # amend to an IPv6 address with a v4-only identifier (client-id) -> clean()
+        # rejects it inside _sequenced_amend (an IPv6 reservation must use
+        # duid/flex-id/hw-address).
         with self.assertRaises(ValidationError):
-            res.amend(ip_address=v6)
+            res.amend(ip_address=v6, identifier_type="client-id")
 
         # self must be restored to the pre-amend state, not a poisoned pk-less row.
         self.assertEqual(res.pk, original_pk)
