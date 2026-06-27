@@ -32,6 +32,11 @@ include = [
 python = ">=3.10,<3.15"
 # Used for local development
 nautobot = ">=3.0.0,<4.0.0"
+# Optional: the `nautobot_dhcp_models.ssot` shared SSoT target (DiffSync models +
+# Nautobot CRUD). Only needed by per-vendor SSoT adapters; install with the
+# `ssot` extra. Nothing in the core app imports these.
+diffsync = { version = ">=2.0,<3", optional = true }
+nautobot-ssot = { version = ">=4.2,<5", optional = true }
 
 [tool.poetry.group.dev.dependencies]
 coverage = "*"
@@ -75,6 +80,7 @@ mkdocs-glightbox = "~0.5.2"
 [tool.poetry.extras]
 all = [
 ]
+ssot = ["diffsync", "nautobot-ssot"]
 
 [tool.pylint.master]
 # Include the pylint_django plugin to avoid spurious warnings about Django patterns
@@ -154,6 +160,10 @@ convention = "google"
     "D",
     "S"
 ]
+# SSoT DiffSync CRUD subclasses follow the diffsync (cls, adapter, ids, attrs)
+# signature; per-method docstrings are noise (the module docstring covers them).
+"nautobot_dhcp_models/ssot/nautobot.py" = ["D101", "D102", "D106", "D107"]
+"nautobot_dhcp_models/ssot/adapter.py" = ["D107"]
 
 [tool.coverage.run]
 disable_warnings = ["already-imported"]

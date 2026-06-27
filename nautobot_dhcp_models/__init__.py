@@ -4,7 +4,10 @@ from importlib import metadata
 
 from nautobot.apps import ConstanceConfigItem, NautobotAppConfig
 
-__version__ = metadata.version("nautobot-dhcp-models")
+try:
+    __version__ = metadata.version("nautobot-dhcp-models")
+except metadata.PackageNotFoundError:  # pragma: no cover -- running from source (e.g. adapter unit tests)
+    __version__ = "0.0.0+unknown"
 
 # nautobot.core.cli places preprocessed settings in a nautobot_config module before
 # loading Django. Mirroring the DNS-models app, we reach into it to register an extra
