@@ -24,11 +24,19 @@ We ``COALESCE`` each nullable FK to a sentinel UUID inside both the partial
 unique index and the GiST exclusion so the constraint behaves as intended.
 """
 
+from django.core.exceptions import ImproperlyConfigured
 from django.db import migrations
+from django.db.utils import ProgrammingError
 
-from nautobot_dhcp_models.bitemporal import BITEMPORAL_ENABLED
+from nautobot_dhcp_models.bitemporal import BITEMPORAL_ENABLED, schema_editor_is_postgres
 
 APP_PREFIX = "nautobot_dhcp_models_"
+
+# Sentinel used to COALESCE DHCPOption's nullable parent FKs in the unique/exclusion
+# expressions (Postgres treats NULLs as distinct). Safe because (a) it is only ever an
+# index *expression* value, never stored as an FK, and (b) Nautobot PKs are uuid4, whose
+# version nibble is always '4', so a real row structurally cannot have the nil UUID as its
+# PK and collide (Hamilton L-1). Do not hand-create parent rows with the nil PK.
 SENTINEL = "'00000000-0000-0000-0000-000000000000'::uuid"
 
 # COALESCE expressions for DHCPOption's nullable parent FKs.
@@ -75,11 +83,23 @@ STATE_MODELS = [
 
 def apply_bitemporal(apps, schema_editor):
     """Add columns, backfill, drop old uniques, install partial-unique + exclusion."""
-    if schema_editor.connection.vendor != "postgresql":
+    if not schema_editor_is_postgres(schema_editor):
         return
 
     cursor = schema_editor.connection.cursor()
-    cursor.execute("CREATE EXTENSION IF NOT EXISTS btree_gist;")
+    # btree_gist is required for the scalar-equality operators in the GiST
+    # exclusion constraints. On managed Postgres (RDS/Cloud SQL) CREATE EXTENSION
+    # needs an elevated role; fail early with an actionable message rather than
+    # letting a bare permission error surface mid-migration (Hamilton M-2).
+    try:
+        cursor.execute("CREATE EXTENSION IF NOT EXISTS btree_gist;")
+    except ProgrammingError as exc:
+        raise ImproperlyConfigured(
+            "nautobot_dhcp_models migration 0002 needs the PostgreSQL 'btree_gist' "
+            "extension, but the migration role lacks privilege to create it. Have a "
+            "superuser run `CREATE EXTENSION btree_gist;` in the Nautobot database once, "
+            "then re-run migrations."
+        ) from exc
 
     for short, drop_cols, index_exprs in BITEMPORAL_TABLES:
         table = APP_PREFIX + short
@@ -163,6 +183,12 @@ def apply_bitemporal(apps, schema_editor):
 
         # 6. GiST exclusion -- no two current-belief rows for the same natural
         # key may overlap in recorded_during. DROP-then-ADD for idempotency.
+        # NOTE (Hamilton nit): for *current* rows this is functionally redundant
+        # with the partial-unique above -- all current rows share an open
+        # [_, +inf) recorded_during so any same-key pair necessarily overlaps.
+        # Kept as intentional defense-in-depth (and to match the reference
+        # pattern). If lease-write throughput ever bottlenecks, this exclusion
+        # (two index maintenances per write) is the first thing to drop.
         gist_expressions = ", ".join(f"{e} WITH =" for e in index_exprs)
         cursor.execute(f"ALTER TABLE {table} DROP CONSTRAINT IF EXISTS {short}_no_belief_overlap;")
         cursor.execute(
@@ -195,7 +221,7 @@ def unapply_bitemporal(apps, schema_editor):
     collapsing the table to current beliefs only. Rolling 0002 back therefore
     DESTROYS the belief history. Back up first if that history matters.
     """
-    if schema_editor.connection.vendor != "postgresql":
+    if not schema_editor_is_postgres(schema_editor):
         return
 
     cursor = schema_editor.connection.cursor()
@@ -232,10 +258,31 @@ def _build_state_operations():
 
     from nautobot_dhcp_models.bitemporal import _open_belief_window
 
+    # Field kwargs must match the model declarations in bitemporal.py exactly
+    # (incl. help_text) so the autodetector sees no drift (Hamilton L-4).
     field_defs = [
-        ("valid_during", DateTimeRangeField(default=_open_belief_window)),
-        ("recorded_during", DateTimeRangeField(default=_open_belief_window)),
-        ("entry_id", _m.UUIDField(default=_uuid.uuid4, editable=False)),
+        (
+            "valid_during",
+            DateTimeRangeField(
+                default=_open_belief_window,
+                help_text="Wall-clock window when the fact was true in the world.",
+            ),
+        ),
+        (
+            "recorded_during",
+            DateTimeRangeField(
+                default=_open_belief_window,
+                help_text="Window during which this row was Nautobot's current belief.",
+            ),
+        ),
+        (
+            "entry_id",
+            _m.UUIDField(
+                default=_uuid.uuid4,
+                editable=False,
+                help_text="Stable identifier for this specific belief row (distinct from id).",
+            ),
+        ),
     ]
 
     ops = []

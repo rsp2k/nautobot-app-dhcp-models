@@ -7,6 +7,20 @@ Here you will find detailed instructions on how to **install** and **configure**
 - The app is compatible with Nautobot 3.0.0 and higher.
 - Databases supported: PostgreSQL, MySQL
 
+!!! warning "PostgreSQL recommended — bitemporal features are Postgres-only"
+    The bitemporal belief log (point-in-time `as_of` queries, the per-record history
+    view, the `valid_during`/`recorded_during` columns) requires PostgreSQL. On MySQL the
+    bitemporal migration applies as a no-op and the models work as plain non-versioned
+    records. Migrating from MS DHCP to Kea with full forensic history needs PostgreSQL.
+
+!!! note "PostgreSQL extension: `btree_gist`"
+    On PostgreSQL the bitemporal migration installs GiST exclusion constraints, which need
+    the `btree_gist` extension. The migration runs `CREATE EXTENSION IF NOT EXISTS btree_gist`
+    automatically when the migration role has privilege. On **managed Postgres**
+    (RDS / Cloud SQL / Azure) where the app role can't create extensions, have a superuser
+    run `CREATE EXTENSION btree_gist;` in the Nautobot database once before migrating —
+    otherwise migration `0002` aborts with an actionable error telling you the same.
+
 !!! note
     Please check the [dedicated page](compatibility_matrix.md) for a full compatibility matrix and the deprecation policy.
 

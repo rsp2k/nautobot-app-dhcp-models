@@ -278,6 +278,16 @@ class AmendRobustnessTests(TestCase):
         self.assertEqual(res.pk, original_pk)
         self.assertEqual(models.DHCPReservation.all_versions.filter(scope=self.scope, ip_address=self.ip1).count(), 1)
 
+    def test_amend_rejects_system_managed_keys(self):
+        import uuid
+
+        res = models.DHCPReservation.objects.create(
+            scope=self.scope, ip_address=self.ip1, mac_address="aa:bb:cc:dd:ee:03"
+        )
+        for managed in ("entry_id", "recorded_during", "pk"):
+            with self.assertRaises(ValueError):
+                res.amend(**{managed: uuid.uuid4()})
+
     def test_failed_amend_leaves_self_and_db_intact(self):
         from django.core.exceptions import ValidationError
         from nautobot.ipam.models import IPAddress, Prefix

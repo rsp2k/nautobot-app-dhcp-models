@@ -261,7 +261,13 @@ class BitemporalMixin(models.Model):
         On non-Postgres backends, ``amend()`` falls back to a plain in-place
         UPDATE (no belief log) and behaves identically to ``save()``.
         """
-        if self._state.adding:
+        # First-insert initialization is skipped during an amend's successor
+        # INSERT (Hamilton M-3): _sequenced_amend has already set entry_id and the
+        # belief windows, and re-running the skew-snap here could wrongly collapse
+        # a successor's carried-over valid_during. The flag lets amend route its
+        # INSERT through the full save() MRO (so subclass save() side-effects run)
+        # without re-triggering creation-time initialization.
+        if self._state.adding and not getattr(self, "_bitemporal_amend_insert", False):
             self._initialize_bitemporal_fields_if_needed()
             self._snap_window_skew_if_auto_defaulted()
         return super().save(*args, **kwargs)
@@ -333,6 +339,13 @@ class BitemporalMixin(models.Model):
         """
         if self._state.adding or self.pk is None:
             raise ValueError("amend() requires an existing row; call save() to create the first belief.")
+        # Reject system-managed keys (Hamilton L-3): pk/id/entry_id/recorded_during
+        # are owned by the sequenced-amend mechanism and are silently overwritten,
+        # so accepting them in field_changes would mislead. `valid_during` IS a
+        # legitimate override (an ingest may amend the wall-clock truth window).
+        managed = {"pk", "id", "entry_id", "recorded_during"} & set(field_changes)
+        if managed:
+            raise ValueError(f"amend() cannot set system-managed field(s): {', '.join(sorted(managed))}")
         if not BITEMPORAL_ENABLED:
             # MySQL / other: plain in-place update.
             for field, value in field_changes.items():
@@ -479,7 +492,15 @@ class BitemporalMixin(models.Model):
         self.recorded_during = DateTimeTZRange(lower=now, upper=None, bounds="[)")
         self._state.adding = True
         self.full_clean()
-        super().save()
+        # Route the INSERT through the full save() MRO so any subclass save()
+        # side-effects run on the successor too (Hamilton M-3). The
+        # `_bitemporal_amend_insert` flag tells BitemporalMixin.save to skip
+        # first-insert initialization (windows/entry_id are already set here).
+        self._bitemporal_amend_insert = True
+        try:
+            self.save()
+        finally:
+            self._bitemporal_amend_insert = False
 
     # -------------------------------------------------------- history accessors
 
