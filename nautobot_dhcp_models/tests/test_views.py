@@ -5,6 +5,7 @@ from django.test import Client
 from django.urls import reverse
 from nautobot.apps.testing import TestCase
 
+from nautobot_dhcp_models import models
 from nautobot_dhcp_models.bitemporal import BITEMPORAL_ENABLED
 from nautobot_dhcp_models.tests import setup_dhcp_fixtures
 
@@ -70,3 +71,14 @@ class UISmokeTests(TestCase):
         resp = self.client.get(url)
         self.assertEqual(resp.status_code, 200)
         self.assertContains(resp, "Belief History")
+
+    def test_server_diff_view(self):
+        # Picker (no ?vs) renders.
+        url = reverse("plugins:nautobot_dhcp_models:dhcpserver_diff", kwargs={"pk": self.server.pk})
+        self.assertEqual(self.client.get(url).status_code, 200)
+        # With ?vs= a second server, the diff renders the delta.
+        other = models.DHCPServer.objects.create(name="kea01", vendor="kea", status=self.status)
+        models.DHCPScope.objects.create(server=other, prefix=self.prefix, default_lease_time=43200)
+        resp = self.client.get(url, {"vs": str(other.pk)})
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "Configured differently")

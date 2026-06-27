@@ -283,3 +283,42 @@ class BitemporalHistoryView(View):
             "natural_key_values": {field: getattr(obj, field) for field in natural_key},
         }
         return render(request, "nautobot_dhcp_models/bitemporal_history.html", context)
+
+
+class DHCPServerDiffView(View):
+    """Compare two DHCP servers' config, subnet by subnet -- the migration delta.
+
+    ``GET dhcp-servers/<pk>/diff/?vs=<other_pk>[&as_of=<iso8601>]``. Without
+    ``vs`` it renders a server picker. ``as_of`` anchors the comparison at a
+    recording-time instant (current beliefs by default), so you can reproduce an
+    earlier migration delta after later re-syncs.
+    """
+
+    def get(self, request, pk):
+        """Render the server picker and, when ``?vs=`` is set, the diff."""
+        from django.utils.dateparse import parse_datetime
+
+        from nautobot_dhcp_models import models as m
+        from nautobot_dhcp_models.diff import diff_servers
+
+        server_a = get_object_or_404(m.DHCPServer, pk=pk)
+        others = m.DHCPServer.objects.exclude(pk=pk).order_by("name")
+
+        vs_pk = request.GET.get("vs")
+        as_of_raw = (request.GET.get("as_of") or "").strip()
+        anchor = parse_datetime(as_of_raw) if as_of_raw else None
+
+        diff = server_b = None
+        if vs_pk:
+            server_b = get_object_or_404(m.DHCPServer, pk=vs_pk)
+            diff = diff_servers(server_a, server_b, as_of=anchor)
+
+        context = {
+            "object": server_a,
+            "server_a": server_a,
+            "server_b": server_b,
+            "others": others,
+            "diff": diff,
+            "as_of": as_of_raw,
+        }
+        return render(request, "nautobot_dhcp_models/dhcp_server_diff.html", context)

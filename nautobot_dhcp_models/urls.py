@@ -31,6 +31,12 @@ urlpatterns = [
         views.BitemporalHistoryView.as_view(),
         name="bitemporal_history",
     ),
+    # Compare two servers' config (e.g. MS vs Kea) -- the migration delta.
+    path(
+        "dhcp-servers/<uuid:pk>/diff/",
+        views.DHCPServerDiffView.as_view(),
+        name="dhcpserver_diff",
+    ),
 ]
 
 urlpatterns += router.urls
