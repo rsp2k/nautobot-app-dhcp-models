@@ -28,6 +28,7 @@ and ``amend()`` falls back to a plain in-place UPDATE there.
 
 from __future__ import annotations
 
+import os
 import uuid
 
 from django.conf import settings
@@ -38,9 +39,11 @@ from nautobot.core.models.querysets import RestrictedQuerySet
 
 
 class ConcurrentAmendError(Exception):
-    """Raised when amend() detects another writer modified the prior row
-    between the read and the close. Callers should re-read the instance
-    via the manager and retry the amend on the fresh row.
+    """Raised when amend() detects a concurrent modification of the prior row.
+
+    Another writer modified the prior row between the read and the close.
+    Callers should re-read the instance via the manager and retry the amend
+    on the fresh row.
     """
 
 
@@ -53,7 +56,15 @@ def _default_db_is_postgres() -> bool:
 
     Resolved at import time so the rest of the module can branch class-body
     declarations and migration operations on a single boolean.
+
+    Escape hatch: ``NAUTOBOT_DHCP_BITEMPORAL=0`` forces the non-bitemporal path
+    even on Postgres. Two uses: (a) generate the pre-bitemporal ``0001_initial``
+    migration (so it is portable to MySQL, which has no tstzrange), and (b)
+    exercise the MySQL no-op code path in CI without a MySQL server.
     """
+    override = os.getenv("NAUTOBOT_DHCP_BITEMPORAL")
+    if override is not None:
+        return override.strip().lower() not in ("0", "false", "no", "off", "")
     default = settings.DATABASES.get("default", {}) if hasattr(settings, "DATABASES") else {}
     return _engine_is_postgres(default.get("ENGINE", ""))
 
@@ -131,6 +142,7 @@ class BitemporalManager(BaseManager.from_queryset(BitemporalQuerySet)):
     """
 
     def get_queryset(self) -> BitemporalQuerySet:
+        """Return only current-belief rows (open ``recorded_during``) on Postgres."""
         qs = super().get_queryset()
         if BITEMPORAL_ENABLED:
             return qs.filter(recorded_during__upper_inf=True)
@@ -142,9 +154,7 @@ class AllVersionsManager(BaseManager.from_queryset(BitemporalQuerySet)):
 
 
 class BitemporalMixin(models.Model):
-    """
-    Abstract mixin that gives a model two time axes plus an explicit
-    ``amend()`` method for sequenced amends.
+    """Abstract mixin giving a model two time axes plus an explicit ``amend()``.
 
     Concrete models inheriting this gain three columns (on Postgres):
 
@@ -303,9 +313,7 @@ class BitemporalMixin(models.Model):
             ValidationError: if ``full_clean()`` rejects the successor.
         """
         if self._state.adding or self.pk is None:
-            raise ValueError(
-                "amend() requires an existing row; call save() to create the first belief."
-            )
+            raise ValueError("amend() requires an existing row; call save() to create the first belief.")
         if not BITEMPORAL_ENABLED:
             # MySQL / other: plain in-place update.
             for field, value in field_changes.items():
@@ -380,8 +388,7 @@ class BitemporalMixin(models.Model):
             prior = type_.all_versions.select_for_update().get(pk=prior_pk)
         except type_.DoesNotExist:
             raise ConcurrentAmendError(
-                f"Prior belief row {prior_pk} was deleted between read and amend. "
-                "Re-read the instance and retry."
+                f"Prior belief row {prior_pk} was deleted between read and amend. Re-read the instance and retry."
             )
 
         if prior.recorded_during is not None and prior.recorded_during.upper is not None:

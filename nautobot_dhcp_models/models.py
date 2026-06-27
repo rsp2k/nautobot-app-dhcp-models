@@ -1,0 +1,668 @@
+"""Models for Nautobot DHCP Models.
+
+A vendor-neutral store for legacy IPv4 DHCP configuration, linked to Nautobot's
+core IPAM/DCIM objects. Synced-fact models are bitemporal (see ``bitemporal.py``);
+infrastructure/catalog models (``DHCPServer``, ``DHCPOptionDefinition``) are not.
+"""
+
+from django.core.exceptions import ValidationError
+from django.core.validators import MaxValueValidator, MinValueValidator
+from django.db import models
+from nautobot.apps.constants import CHARFIELD_MAX_LENGTH
+from nautobot.apps.models import OrganizationalModel, PrimaryModel, extras_features
+from nautobot.core.models.managers import BaseManager
+from nautobot.extras.models import StatusField
+from nautobot.ipam.choices import IPAddressVersionChoices
+from nautobot.ipam.fields import VarbinaryIPField
+
+from nautobot_dhcp_models.bitemporal import (
+    BITEMPORAL_ENABLED,
+    BitemporalMixin,
+    BitemporalQuerySet,
+)
+from nautobot_dhcp_models.choices import (
+    DHCPClientClassMatchTypeChoices,
+    DHCPDdnsConflictModeChoices,
+    DHCPDdnsReplaceClientNameChoices,
+    DHCPIdentifierTypeChoices,
+    DHCPLeaseStateChoices,
+    DHCPOptionDataTypeChoices,
+    DHCPReservationTypeChoices,
+    DHCPScopeStateChoices,
+    DHCPVendorChoices,
+)
+
+IPV4 = IPAddressVersionChoices.VERSION_4
+
+# Lease-time bounds (seconds): RFC 2131 uses a 32-bit unsigned field.
+LEASE_TIME_VALIDATORS = [MinValueValidator(1), MaxValueValidator(4294967295)]
+
+COMMON_EXTRAS = (
+    "custom_fields",
+    "custom_links",
+    "custom_validators",
+    "export_templates",
+    "graphql",
+    "relationships",
+    "webhooks",
+)
+
+
+# ---------------------------------------------------------------------------
+# Infrastructure / catalog (NOT bitemporal)
+# ---------------------------------------------------------------------------
+
+
+@extras_features(*COMMON_EXTRAS, "statuses")
+class DHCPServer(PrimaryModel):
+    """A DHCP server instance (Microsoft AD DHCP, ISC Kea, ISC dhcpd, dnsmasq, ...).
+
+    Infrastructure, not a synced fact -- declared/discovered once and edited in
+    place, so it is intentionally non-bitemporal. The per-config beliefs live on
+    the scopes/pools/reservations this server owns.
+    """
+
+    natural_key_field_names = ("name",)
+
+    name = models.CharField(max_length=CHARFIELD_MAX_LENGTH, unique=True, help_text="Server name or FQDN.")
+    vendor = models.CharField(
+        max_length=20,
+        choices=DHCPVendorChoices,
+        default=DHCPVendorChoices.MICROSOFT,
+        db_index=True,
+        help_text="DHCP server implementation.",
+    )
+    device = models.ForeignKey(
+        to="dcim.Device",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="dhcp_servers",
+        help_text="Nautobot Device running this DHCP server.",
+    )
+    ip_address = models.ForeignKey(
+        to="ipam.IPAddress",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="dhcp_servers",
+        verbose_name="IP Address",
+        help_text="Management or service IP of the DHCP server.",
+    )
+    status = StatusField(
+        null=False,
+        on_delete=models.PROTECT,
+        to="extras.status",
+        help_text="Operational status of the DHCP server.",
+    )
+    tenant = models.ForeignKey(
+        to="tenancy.Tenant",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="dhcp_servers",
+    )
+    # Capture-only server-level attributes (vendor-specific, informational).
+    ad_authorized = models.BooleanField(
+        null=True,
+        blank=True,
+        verbose_name="AD authorized",
+        help_text="Microsoft only: server is authorized in Active Directory.",
+    )
+    match_client_id_default = models.BooleanField(null=True, blank=True)
+    authoritative_default = models.BooleanField(null=True, blank=True)
+    description = models.TextField(blank=True)
+
+    class Meta:
+        verbose_name = "DHCP Server"
+        verbose_name_plural = "DHCP Servers"
+        ordering = ("name",)
+
+    def __str__(self):
+        return self.name
+
+
+@extras_features("custom_fields", "custom_validators", "export_templates", "graphql", "relationships", "webhooks")
+class DHCPOptionDefinition(OrganizationalModel):
+    """Catalog of (custom) option codes -- MS option definitions / Kea option-def.
+
+    Reference data keyed by ``(space, code)``; not bitemporal.
+    """
+
+    natural_key_field_names = ("space", "code")
+
+    code = models.PositiveSmallIntegerField(help_text="Numeric option code (0-255 for dhcp4).")
+    name = models.CharField(max_length=CHARFIELD_MAX_LENGTH, help_text="Human/Kea option name.")
+    space = models.CharField(
+        max_length=CHARFIELD_MAX_LENGTH,
+        default="dhcp4",
+        help_text="Option space (e.g. dhcp4, vendor-encapsulated-options, custom vendor space).",
+    )
+    data_type = models.CharField(
+        max_length=20,
+        choices=DHCPOptionDataTypeChoices,
+        default=DHCPOptionDataTypeChoices.STRING,
+    )
+    array = models.BooleanField(default=False, help_text="Value is an array of data_type.")
+    record_types = models.CharField(
+        max_length=CHARFIELD_MAX_LENGTH,
+        blank=True,
+        help_text="Comma-separated field types when data_type is 'record'.",
+    )
+    encapsulate = models.CharField(
+        max_length=CHARFIELD_MAX_LENGTH,
+        blank=True,
+        help_text="Option space this option encapsulates (Kea).",
+    )
+    description = models.TextField(blank=True)
+
+    class Meta:
+        verbose_name = "DHCP Option Definition"
+        verbose_name_plural = "DHCP Option Definitions"
+        ordering = ("space", "code")
+        unique_together = [["space", "code"]]
+
+    def __str__(self):
+        return f"{self.space}/{self.code} ({self.name})"
+
+
+# ---------------------------------------------------------------------------
+# Bitemporal config models
+# ---------------------------------------------------------------------------
+
+
+@extras_features(*COMMON_EXTRAS)
+class DHCPClientClass(BitemporalMixin, PrimaryModel):
+    """Client classification -- Kea client-class / MS DHCP policy + vendor/user class."""
+
+    natural_key_field_names = ("server", "name")
+
+    server = models.ForeignKey(to=DHCPServer, on_delete=models.PROTECT, related_name="client_classes")
+    name = models.CharField(max_length=CHARFIELD_MAX_LENGTH, help_text="Class/policy name.")
+    match_type = models.CharField(
+        max_length=20,
+        choices=DHCPClientClassMatchTypeChoices,
+        default=DHCPClientClassMatchTypeChoices.EXPRESSION,
+    )
+    test_expression = models.TextField(blank=True, help_text="Kea 'test' expression.")
+    conditions = models.JSONField(
+        blank=True,
+        default=list,
+        help_text="Microsoft policy conditions: list of {field, operator, value}.",
+    )
+    next_server = models.GenericIPAddressField(protocol="IPv4", null=True, blank=True)
+    server_hostname = models.CharField(max_length=CHARFIELD_MAX_LENGTH, blank=True)
+    boot_file_name = models.CharField(max_length=CHARFIELD_MAX_LENGTH, blank=True)
+    valid_lifetime = models.PositiveIntegerField(null=True, blank=True, validators=LEASE_TIME_VALIDATORS)
+    only_if_required = models.BooleanField(default=False, help_text="Kea: evaluate only when required.")
+    processing_order = models.PositiveIntegerField(null=True, blank=True, help_text="Microsoft policy order.")
+    enabled = models.BooleanField(default=True)
+    description = models.TextField(blank=True)
+
+    class Meta:
+        if not BITEMPORAL_ENABLED:
+            unique_together = [["server", "name"]]
+        verbose_name = "DHCP Client Class"
+        verbose_name_plural = "DHCP Client Classes"
+        ordering = ("server", "name")
+
+    def __str__(self):
+        return f"{self.name} @ {self.server}"
+
+
+@extras_features(*COMMON_EXTRAS)
+class DHCPSharedNetwork(BitemporalMixin, PrimaryModel):
+    """Grouping of subnets on one physical link -- Kea shared-network / MS superscope."""
+
+    natural_key_field_names = ("server", "name")
+
+    server = models.ForeignKey(to=DHCPServer, on_delete=models.PROTECT, related_name="shared_networks")
+    name = models.CharField(max_length=CHARFIELD_MAX_LENGTH, help_text="Shared-network / superscope name.")
+    client_class = models.ForeignKey(
+        to="DHCPClientClass",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="shared_networks",
+    )
+    # Settings Kea member subnets inherit (Microsoft superscopes have no inheritance).
+    default_lease_time = models.PositiveIntegerField(null=True, blank=True, validators=LEASE_TIME_VALIDATORS)
+    max_lease_time = models.PositiveIntegerField(null=True, blank=True, validators=LEASE_TIME_VALIDATORS)
+    renew_timer = models.PositiveIntegerField(null=True, blank=True, help_text="T1 (seconds).")
+    rebind_timer = models.PositiveIntegerField(null=True, blank=True, help_text="T2 (seconds).")
+    match_client_id = models.BooleanField(null=True, blank=True)
+    authoritative = models.BooleanField(null=True, blank=True)
+    description = models.TextField(blank=True)
+
+    class Meta:
+        if not BITEMPORAL_ENABLED:
+            unique_together = [["server", "name"]]
+        verbose_name = "DHCP Shared Network"
+        verbose_name_plural = "DHCP Shared Networks"
+        ordering = ("server", "name")
+
+    def __str__(self):
+        return f"{self.name} @ {self.server}"
+
+
+@extras_features(*COMMON_EXTRAS)
+class DHCPScope(BitemporalMixin, PrimaryModel):
+    """A DHCP scope/subnet -- Kea subnet4 / MS scope. The central model.
+
+    Identity is ``(server, prefix)`` so the same subnet served by two vendors
+    (e.g. during an MS->Kea migration) is two diffable rows.
+    """
+
+    natural_key_field_names = ("server", "prefix")
+
+    server = models.ForeignKey(to=DHCPServer, on_delete=models.PROTECT, related_name="scopes")
+    prefix = models.ForeignKey(
+        to="ipam.Prefix",
+        on_delete=models.PROTECT,
+        related_name="dhcp_scopes",
+        help_text="IPAM Prefix this scope serves.",
+    )
+    shared_network = models.ForeignKey(
+        to="DHCPSharedNetwork",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="scopes",
+    )
+    name = models.CharField(max_length=CHARFIELD_MAX_LENGTH, blank=True, help_text="Vendor scope name.")
+    state = models.CharField(
+        max_length=16,
+        choices=DHCPScopeStateChoices,
+        default=DHCPScopeStateChoices.ENABLED,
+        db_index=True,
+    )
+    family = models.PositiveSmallIntegerField(
+        default=IPV4,
+        editable=False,
+        db_index=True,
+        help_text="IP family, derived from prefix. 4 in v1.",
+    )
+    # Lease timers.
+    default_lease_time = models.PositiveIntegerField(
+        default=86400,
+        validators=LEASE_TIME_VALIDATORS,
+        help_text="Default/valid lease lifetime (seconds).",
+    )
+    max_lease_time = models.PositiveIntegerField(null=True, blank=True, validators=LEASE_TIME_VALIDATORS)
+    renew_timer = models.PositiveIntegerField(null=True, blank=True, help_text="T1 (seconds).")
+    rebind_timer = models.PositiveIntegerField(null=True, blank=True, help_text="T2 (seconds).")
+    # Selection / behavior.
+    match_client_id = models.BooleanField(null=True, blank=True)
+    authoritative = models.BooleanField(null=True, blank=True)
+    # PXE / boot.
+    next_server = models.GenericIPAddressField(protocol="IPv4", null=True, blank=True, help_text="siaddr.")
+    server_hostname = models.CharField(max_length=CHARFIELD_MAX_LENGTH, blank=True, help_text="sname.")
+    boot_file_name = models.CharField(max_length=CHARFIELD_MAX_LENGTH, blank=True, help_text="file.")
+    # DNS dynamic update (per-subnet ddns-* / MS scope DNS settings).
+    ddns_send_updates = models.BooleanField(null=True, blank=True)
+    ddns_override_client_update = models.BooleanField(null=True, blank=True)
+    ddns_override_no_update = models.BooleanField(null=True, blank=True)
+    ddns_qualifying_suffix = models.CharField(max_length=CHARFIELD_MAX_LENGTH, blank=True)
+    ddns_generated_prefix = models.CharField(max_length=CHARFIELD_MAX_LENGTH, blank=True)
+    ddns_replace_client_name = models.CharField(
+        max_length=20,
+        choices=DHCPDdnsReplaceClientNameChoices,
+        blank=True,
+    )
+    ddns_conflict_resolution_mode = models.CharField(
+        max_length=32,
+        choices=DHCPDdnsConflictModeChoices,
+        blank=True,
+    )
+    tenant = models.ForeignKey(
+        to="tenancy.Tenant",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="dhcp_scopes",
+    )
+    description = models.TextField(blank=True)
+
+    class Meta:
+        if not BITEMPORAL_ENABLED:
+            unique_together = [["server", "prefix"]]
+        verbose_name = "DHCP Scope"
+        verbose_name_plural = "DHCP Scopes"
+        ordering = ("server", "prefix")
+
+    def __str__(self):
+        return f"{self.name or self.prefix} @ {self.server}"
+
+    def clean(self):
+        """Enforce IPv4-only in v1 and derive the family discriminator."""
+        super().clean()
+        if self.prefix_id is None:
+            return
+        if self.prefix.ip_version != IPV4:
+            raise ValidationError({"prefix": "v1 supports IPv4 prefixes only."})
+        self.family = self.prefix.ip_version
+
+    def save(self, *args, **kwargs):
+        """Ensure model validation runs on direct ORM writes (mirrors ARecord)."""
+        self.clean()
+        return super().save(*args, **kwargs)
+
+
+@extras_features(*COMMON_EXTRAS)
+class DHCPPool(BitemporalMixin, PrimaryModel):
+    """An address range within a scope that hands out dynamic leases (Kea pool)."""
+
+    natural_key_field_names = ("scope", "start_address", "end_address")
+
+    scope = models.ForeignKey(to=DHCPScope, on_delete=models.PROTECT, related_name="pools")
+    # Vendor-authoritative raw addresses -- always populated, never blocked by IPAM.
+    # These fully capture the pool range; this Nautobot build has no ipam.IPRange
+    # model to link to (it was assumed in the original design but isn't present in
+    # 3.0). If a future Nautobot ships IPRange, a nullable FK can be added back.
+    start_address = VarbinaryIPField(db_index=True, help_text="First address of the pool.")
+    end_address = VarbinaryIPField(db_index=True, help_text="Last address of the pool.")
+    client_class = models.ForeignKey(
+        to="DHCPClientClass",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="pools",
+        help_text="Restrict this pool to a client class.",
+    )
+    family = models.PositiveSmallIntegerField(default=IPV4, editable=False, db_index=True)
+    bootp_enabled = models.BooleanField(null=True, blank=True, help_text="Microsoft: BOOTP allowed in this range.")
+    description = models.TextField(blank=True)
+
+    class Meta:
+        if not BITEMPORAL_ENABLED:
+            unique_together = [["scope", "start_address", "end_address"]]
+        verbose_name = "DHCP Pool"
+        verbose_name_plural = "DHCP Pools"
+        ordering = ("scope", "start_address")
+
+    def __str__(self):
+        return f"{self.start_address} - {self.end_address}"
+
+
+@extras_features(*COMMON_EXTRAS)
+class DHCPExclusion(BitemporalMixin, PrimaryModel):
+    """An excluded address range inside a scope (MS exclusion / Kea pool gap)."""
+
+    natural_key_field_names = ("scope", "start_address", "end_address")
+
+    scope = models.ForeignKey(to=DHCPScope, on_delete=models.PROTECT, related_name="exclusions")
+    start_address = VarbinaryIPField(db_index=True, help_text="First excluded address.")
+    end_address = VarbinaryIPField(db_index=True, help_text="Last excluded address.")
+    family = models.PositiveSmallIntegerField(default=IPV4, editable=False, db_index=True)
+    description = models.TextField(blank=True)
+
+    class Meta:
+        if not BITEMPORAL_ENABLED:
+            unique_together = [["scope", "start_address", "end_address"]]
+        verbose_name = "DHCP Exclusion"
+        verbose_name_plural = "DHCP Exclusions"
+        ordering = ("scope", "start_address")
+
+    def __str__(self):
+        return f"exclude {self.start_address} - {self.end_address}"
+
+
+@extras_features(*COMMON_EXTRAS, "statuses")
+class DHCPReservation(BitemporalMixin, PrimaryModel):
+    """A fixed IP<->identifier binding -- Kea host reservation / MS reservation."""
+
+    natural_key_field_names = ("scope", "ip_address")
+
+    scope = models.ForeignKey(to=DHCPScope, on_delete=models.PROTECT, related_name="reservations")
+    ip_address = models.ForeignKey(
+        to="ipam.IPAddress",
+        on_delete=models.PROTECT,
+        related_name="dhcp_reservations",
+        verbose_name="IP Address",
+        help_text="Reserved IPAM IPAddress.",
+    )
+    identifier_type = models.CharField(
+        max_length=20,
+        choices=DHCPIdentifierTypeChoices,
+        default=DHCPIdentifierTypeChoices.HW_ADDRESS,
+    )
+    mac_address = models.CharField(max_length=17, blank=True, help_text="When identifier_type=hw-address.")
+    client_id = models.CharField(
+        max_length=255,
+        blank=True,
+        help_text="When identifier_type=client-id/flex-id/circuit-id.",
+    )
+    hostname = models.CharField(max_length=CHARFIELD_MAX_LENGTH, blank=True)
+    reservation_type = models.CharField(
+        max_length=8,
+        choices=DHCPReservationTypeChoices,
+        default=DHCPReservationTypeChoices.DHCP,
+        help_text="Microsoft supported-client type. Kea is DHCP-only.",
+    )
+    next_server = models.GenericIPAddressField(protocol="IPv4", null=True, blank=True)
+    server_hostname = models.CharField(max_length=CHARFIELD_MAX_LENGTH, blank=True)
+    boot_file_name = models.CharField(max_length=CHARFIELD_MAX_LENGTH, blank=True)
+    family = models.PositiveSmallIntegerField(default=IPV4, editable=False, db_index=True)
+    description = models.TextField(blank=True)
+
+    class Meta:
+        if not BITEMPORAL_ENABLED:
+            unique_together = [["scope", "ip_address"]]
+        verbose_name = "DHCP Reservation"
+        verbose_name_plural = "DHCP Reservations"
+        ordering = ("scope", "ip_address")
+
+    def __str__(self):
+        return f"{self.ip_address} -> {self.mac_address or self.client_id}"
+
+    def clean(self):
+        """Enforce IPv4-only in v1 and derive the family discriminator."""
+        super().clean()
+        if self.ip_address_id is None:
+            return
+        if self.ip_address.ip_version != IPV4:
+            raise ValidationError({"ip_address": "v1 supports IPv4 reservations only."})
+        self.family = self.ip_address.ip_version
+
+    def save(self, *args, **kwargs):
+        """Ensure model validation runs on direct ORM writes."""
+        self.clean()
+        return super().save(*args, **kwargs)
+
+
+# Parent FKs a DHCPOption may attach to; exactly one is non-null per row.
+DHCP_OPTION_PARENTS = ("server", "shared_network", "scope", "pool", "reservation", "client_class")
+
+
+def _exactly_one_option_parent_q():
+    """Build the Q expression asserting exactly one parent FK is set."""
+    q = models.Q()
+    for parent in DHCP_OPTION_PARENTS:
+        clause = {f"{other}__isnull": (other != parent) for other in DHCP_OPTION_PARENTS}
+        q |= models.Q(**clause)
+    return q
+
+
+@extras_features("custom_fields", "custom_validators", "export_templates", "graphql", "relationships", "webhooks")
+class DHCPOption(BitemporalMixin, PrimaryModel):
+    """An option value applied at one of six levels.
+
+    Microsoft and Kea both attach options at server / shared-network / scope /
+    pool / reservation / class scope. We model that as a single table with six
+    nullable parent FKs and an exactly-one-parent constraint, so options are
+    queryable ("everywhere code 6 is set") and diffable across vendors.
+    """
+
+    natural_key_field_names = (*DHCP_OPTION_PARENTS, "option_definition")
+
+    server = models.ForeignKey(to=DHCPServer, on_delete=models.PROTECT, null=True, blank=True, related_name="options")
+    shared_network = models.ForeignKey(
+        to="DHCPSharedNetwork", on_delete=models.PROTECT, null=True, blank=True, related_name="options"
+    )
+    scope = models.ForeignKey(to=DHCPScope, on_delete=models.PROTECT, null=True, blank=True, related_name="options")
+    pool = models.ForeignKey(to=DHCPPool, on_delete=models.PROTECT, null=True, blank=True, related_name="options")
+    reservation = models.ForeignKey(
+        to=DHCPReservation, on_delete=models.PROTECT, null=True, blank=True, related_name="options"
+    )
+    client_class = models.ForeignKey(
+        to="DHCPClientClass", on_delete=models.PROTECT, null=True, blank=True, related_name="options"
+    )
+    option_definition = models.ForeignKey(
+        to=DHCPOptionDefinition,
+        on_delete=models.PROTECT,
+        related_name="values",
+        help_text="Which option this value is for.",
+    )
+    value = models.TextField(blank=True, help_text="Rendered option value (CSV per Kea option-data).")
+    always_send = models.BooleanField(default=False)
+    never_send = models.BooleanField(default=False)
+    csv_format = models.BooleanField(default=True, help_text="Kea csv-format: value is comma-separated.")
+
+    class Meta:
+        verbose_name = "DHCP Option"
+        verbose_name_plural = "DHCP Options"
+        constraints = [
+            models.CheckConstraint(
+                check=_exactly_one_option_parent_q(),
+                name="dhcpoption_exactly_one_parent",
+            ),
+        ]
+
+    def __str__(self):
+        return f"option {self.option_definition_id} on {self._parent() or '?'}"
+
+    def _parent(self):
+        """Return the single set parent instance, or None."""
+        for field in DHCP_OPTION_PARENTS:
+            value = getattr(self, field, None)
+            if value is not None:
+                return value
+        return None
+
+    def clean(self):
+        """Validate exactly one parent FK is set (friendly form-level error)."""
+        super().clean()
+        set_parents = [f for f in DHCP_OPTION_PARENTS if getattr(self, f"{f}_id", None) is not None]
+        if len(set_parents) != 1:
+            raise ValidationError(
+                "A DHCP option must attach to exactly one parent "
+                f"({', '.join(DHCP_OPTION_PARENTS)}); got {len(set_parents)}."
+            )
+
+
+# ---------------------------------------------------------------------------
+# Bitemporal lease (operational/runtime, kept out of the config natural-key web)
+# ---------------------------------------------------------------------------
+
+
+class DHCPLeaseQuerySet(BitemporalQuerySet):
+    """Bitemporal queryset with lease-specific helpers."""
+
+    def for_wire_time(self, dt):
+        """Rows whose wire-time window ``[starts, expires]`` contains ``dt``.
+
+        Answers "who actually held this address at wire-time T", independent of
+        when our sync observed it. Returns all beliefs; chain ``.current()`` or
+        ``.as_of(T)`` to also scope by recording-time.
+        """
+        if not BITEMPORAL_ENABLED:
+            return self
+        return self.filter(valid_during__contains=dt)
+
+    def active(self):
+        """Only leases currently in the ACTIVE state."""
+        return self.filter(lease_state=DHCPLeaseStateChoices.ACTIVE)
+
+
+class DHCPLeaseManager(BaseManager.from_queryset(DHCPLeaseQuerySet)):
+    """Default manager: current beliefs only, plus lease helpers."""
+
+    def get_queryset(self):
+        """Return only current-belief leases (open ``recorded_during``) on Postgres."""
+        qs = super().get_queryset()
+        if BITEMPORAL_ENABLED:
+            return qs.filter(recorded_during__upper_inf=True)
+        return qs
+
+
+class DHCPLeaseAllVersionsManager(BaseManager.from_queryset(DHCPLeaseQuerySet)):
+    """Every belief row, including superseded occupancies."""
+
+
+@extras_features(*COMMON_EXTRAS)
+class DHCPLease(BitemporalMixin, PrimaryModel):
+    """An observed DHCP lease.
+
+    Bitemporal: ``valid_during`` is the lease's ``[starts, expires]`` wire-time
+    window; ``recorded_during`` is when a sync run believed it. Natural key is
+    ``(scope, ip_address)`` -- one current lease per address. A renewal of the
+    same binding is an in-place ``save()`` (the window widens); a new holder is
+    an ``.amend()`` (a fresh belief), so each address keeps a true occupancy
+    timeline rather than one row per poll.
+
+    ``ip_address`` is a raw value, NOT an ``ipam.IPAddress`` FK -- leases are
+    high-volume and transient, and minting an IPAddress per lease would explode
+    IPAM. ``ipam_ip_address`` is an optional best-effort link for operational
+    cross-reference.
+    """
+
+    natural_key_field_names = ("scope", "ip_address")
+
+    scope = models.ForeignKey(to=DHCPScope, on_delete=models.PROTECT, related_name="leases")
+    ip_address = VarbinaryIPField(db_index=True, help_text="Leased address (raw, authoritative).")
+    ipam_ip_address = models.ForeignKey(
+        to="ipam.IPAddress",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="dhcp_leases",
+        verbose_name="IPAM IP Address",
+        help_text="Best-effort link to an IPAM IPAddress, if one exists.",
+    )
+    pool = models.ForeignKey(
+        to=DHCPPool,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="leases",
+        help_text="Pool this address belongs to (utilization).",
+    )
+    identifier_type = models.CharField(
+        max_length=20,
+        choices=DHCPIdentifierTypeChoices,
+        default=DHCPIdentifierTypeChoices.HW_ADDRESS,
+    )
+    mac_address = models.CharField(max_length=17, blank=True)
+    client_id = models.CharField(max_length=255, blank=True)
+    duid = models.CharField(max_length=255, blank=True, help_text="IPv6 DUID (reserved for later).")
+    hostname = models.CharField(max_length=CHARFIELD_MAX_LENGTH, blank=True)
+    lease_state = models.CharField(
+        max_length=16,
+        choices=DHCPLeaseStateChoices,
+        default=DHCPLeaseStateChoices.ACTIVE,
+        db_index=True,
+    )
+    starts = models.DateTimeField(null=True, blank=True, help_text="Lease start (wire-time lower bound).")
+    expires = models.DateTimeField(null=True, blank=True, help_text="Lease expiry (wire-time upper bound).")
+    valid_lifetime = models.PositiveIntegerField(null=True, blank=True, validators=LEASE_TIME_VALIDATORS)
+    # Relay context (option 82), optional.
+    circuit_id = models.CharField(max_length=255, blank=True)
+    remote_id = models.CharField(max_length=255, blank=True)
+    # DDNS bookkeeping.
+    fqdn_fwd = models.BooleanField(null=True, blank=True, help_text="Forward (A) DNS update done.")
+    fqdn_rev = models.BooleanField(null=True, blank=True, help_text="Reverse (PTR) DNS update done.")
+    family = models.PositiveSmallIntegerField(default=IPV4, editable=False, db_index=True)
+    description = models.TextField(blank=True)
+
+    objects = DHCPLeaseManager()
+    all_versions = DHCPLeaseAllVersionsManager()
+
+    class Meta:
+        if not BITEMPORAL_ENABLED:
+            unique_together = [["scope", "ip_address"]]
+        verbose_name = "DHCP Lease"
+        verbose_name_plural = "DHCP Leases"
+        ordering = ("scope", "ip_address")
+
+    def __str__(self):
+        return f"{self.ip_address} ({self.lease_state})"

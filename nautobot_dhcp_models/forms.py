@@ -1,0 +1,539 @@
+"""Forms for nautobot_dhcp_models."""
+
+from django import forms
+from nautobot.apps.forms import (
+    DynamicModelChoiceField,
+    NautobotBulkEditForm,
+    NautobotFilterForm,
+    NautobotModelForm,
+    TagsBulkEditFormMixin,
+)
+
+from nautobot_dhcp_models import models
+from nautobot_dhcp_models.bitemporal import BITEMPORAL_ENABLED
+from nautobot_dhcp_models.choices import (
+    DHCPScopeStateChoices,
+    DHCPVendorChoices,
+)
+
+# Hide the bitemporal columns from user-facing add/edit forms. These columns
+# are managed by the sequenced-amend logic in `BitemporalMixin.save()`; users
+# should never directly edit valid_during / recorded_during / entry_id. On
+# MySQL the fields don't exist on the model, so this resolves empty and the
+# `exclude` is harmless.
+BITEMPORAL_FORM_EXCLUDE = ["valid_during", "recorded_during", "entry_id"] if BITEMPORAL_ENABLED else []
+
+
+# ---------------------------------------------------------------------------
+# DHCPServer
+# ---------------------------------------------------------------------------
+
+
+class DHCPServerForm(NautobotModelForm):
+    """DHCPServer creation/edit form."""
+
+    class Meta:
+        """Meta attributes."""
+
+        model = models.DHCPServer
+        fields = "__all__"
+
+
+class DHCPServerBulkEditForm(TagsBulkEditFormMixin, NautobotBulkEditForm):
+    """DHCPServer bulk edit form."""
+
+    pk = forms.ModelMultipleChoiceField(queryset=models.DHCPServer.objects.all(), widget=forms.MultipleHiddenInput)
+    description = forms.CharField(required=False)
+
+    class Meta:
+        """Meta attributes."""
+
+        nullable_fields = [
+            "description",
+        ]
+
+
+class DHCPServerFilterForm(NautobotFilterForm):
+    """Filter form to filter searches."""
+
+    q = forms.CharField(
+        required=False,
+        label="Search",
+        help_text="Search within Name and Description.",
+    )
+    name = forms.CharField(required=False, label="Name")
+    vendor = forms.ChoiceField(
+        required=False,
+        choices=[("", "---------")] + list(DHCPVendorChoices.CHOICES),
+        label="Vendor",
+    )
+    model = models.DHCPServer
+    fields = [
+        "q",
+        "name",
+        "vendor",
+    ]
+
+
+# ---------------------------------------------------------------------------
+# DHCPOptionDefinition
+# ---------------------------------------------------------------------------
+
+
+class DHCPOptionDefinitionForm(NautobotModelForm):
+    """DHCPOptionDefinition creation/edit form."""
+
+    class Meta:
+        """Meta attributes."""
+
+        model = models.DHCPOptionDefinition
+        fields = "__all__"
+
+
+class DHCPOptionDefinitionBulkEditForm(TagsBulkEditFormMixin, NautobotBulkEditForm):
+    """DHCPOptionDefinition bulk edit form."""
+
+    pk = forms.ModelMultipleChoiceField(
+        queryset=models.DHCPOptionDefinition.objects.all(), widget=forms.MultipleHiddenInput
+    )
+    description = forms.CharField(required=False)
+
+    class Meta:
+        """Meta attributes."""
+
+        nullable_fields = [
+            "description",
+        ]
+
+
+class DHCPOptionDefinitionFilterForm(NautobotFilterForm):
+    """Filter form to filter searches."""
+
+    q = forms.CharField(
+        required=False,
+        label="Search",
+        help_text="Search within Name, Space, and Description.",
+    )
+    name = forms.CharField(required=False, label="Name")
+    space = forms.CharField(required=False, label="Space")
+    model = models.DHCPOptionDefinition
+    fields = [
+        "q",
+        "name",
+        "space",
+    ]
+
+
+# ---------------------------------------------------------------------------
+# DHCPSharedNetwork
+# ---------------------------------------------------------------------------
+
+
+class DHCPSharedNetworkForm(NautobotModelForm):
+    """DHCPSharedNetwork creation/edit form."""
+
+    class Meta:
+        """Meta attributes."""
+
+        model = models.DHCPSharedNetwork
+        fields = "__all__"
+        exclude = BITEMPORAL_FORM_EXCLUDE
+
+
+class DHCPSharedNetworkBulkEditForm(TagsBulkEditFormMixin, NautobotBulkEditForm):
+    """DHCPSharedNetwork bulk edit form."""
+
+    pk = forms.ModelMultipleChoiceField(
+        queryset=models.DHCPSharedNetwork.objects.all(), widget=forms.MultipleHiddenInput
+    )
+    description = forms.CharField(required=False)
+
+    class Meta:
+        """Meta attributes."""
+
+        nullable_fields = [
+            "description",
+        ]
+
+
+class DHCPSharedNetworkFilterForm(NautobotFilterForm):
+    """Filter form to filter searches."""
+
+    q = forms.CharField(
+        required=False,
+        label="Search",
+        help_text="Search within Name and Description.",
+    )
+    name = forms.CharField(required=False, label="Name")
+    server = DynamicModelChoiceField(
+        queryset=models.DHCPServer.objects.all(),
+        required=False,
+        label="Server",
+    )
+    model = models.DHCPSharedNetwork
+    fields = [
+        "q",
+        "name",
+        "server",
+    ]
+
+
+# ---------------------------------------------------------------------------
+# DHCPScope
+# ---------------------------------------------------------------------------
+
+
+class DHCPScopeForm(NautobotModelForm):
+    """DHCPScope creation/edit form."""
+
+    class Meta:
+        """Meta attributes."""
+
+        model = models.DHCPScope
+        fields = "__all__"
+        exclude = BITEMPORAL_FORM_EXCLUDE
+
+
+class DHCPScopeBulkEditForm(TagsBulkEditFormMixin, NautobotBulkEditForm):
+    """DHCPScope bulk edit form."""
+
+    pk = forms.ModelMultipleChoiceField(queryset=models.DHCPScope.objects.all(), widget=forms.MultipleHiddenInput)
+    description = forms.CharField(required=False)
+
+    class Meta:
+        """Meta attributes."""
+
+        nullable_fields = [
+            "description",
+        ]
+
+
+class DHCPScopeFilterForm(NautobotFilterForm):
+    """Filter form to filter searches."""
+
+    q = forms.CharField(
+        required=False,
+        label="Search",
+        help_text="Search within Name and Description.",
+    )
+    name = forms.CharField(required=False, label="Name")
+    server = DynamicModelChoiceField(
+        queryset=models.DHCPServer.objects.all(),
+        required=False,
+        label="Server",
+    )
+    state = forms.ChoiceField(
+        required=False,
+        choices=[("", "---------")] + list(DHCPScopeStateChoices.CHOICES),
+        label="State",
+    )
+    model = models.DHCPScope
+    fields = [
+        "q",
+        "name",
+        "server",
+        "state",
+    ]
+
+
+# ---------------------------------------------------------------------------
+# DHCPPool
+# ---------------------------------------------------------------------------
+
+
+class DHCPPoolForm(NautobotModelForm):
+    """DHCPPool creation/edit form."""
+
+    class Meta:
+        """Meta attributes."""
+
+        model = models.DHCPPool
+        fields = "__all__"
+        exclude = BITEMPORAL_FORM_EXCLUDE
+
+
+class DHCPPoolBulkEditForm(TagsBulkEditFormMixin, NautobotBulkEditForm):
+    """DHCPPool bulk edit form."""
+
+    pk = forms.ModelMultipleChoiceField(queryset=models.DHCPPool.objects.all(), widget=forms.MultipleHiddenInput)
+    description = forms.CharField(required=False)
+
+    class Meta:
+        """Meta attributes."""
+
+        nullable_fields = [
+            "description",
+        ]
+
+
+class DHCPPoolFilterForm(NautobotFilterForm):
+    """Filter form to filter searches."""
+
+    q = forms.CharField(
+        required=False,
+        label="Search",
+        help_text="Search within Description.",
+    )
+    scope = DynamicModelChoiceField(
+        queryset=models.DHCPScope.objects.all(),
+        required=False,
+        label="Scope",
+    )
+    model = models.DHCPPool
+    fields = [
+        "q",
+        "scope",
+    ]
+
+
+# ---------------------------------------------------------------------------
+# DHCPExclusion
+# ---------------------------------------------------------------------------
+
+
+class DHCPExclusionForm(NautobotModelForm):
+    """DHCPExclusion creation/edit form."""
+
+    class Meta:
+        """Meta attributes."""
+
+        model = models.DHCPExclusion
+        fields = "__all__"
+        exclude = BITEMPORAL_FORM_EXCLUDE
+
+
+class DHCPExclusionBulkEditForm(TagsBulkEditFormMixin, NautobotBulkEditForm):
+    """DHCPExclusion bulk edit form."""
+
+    pk = forms.ModelMultipleChoiceField(queryset=models.DHCPExclusion.objects.all(), widget=forms.MultipleHiddenInput)
+    description = forms.CharField(required=False)
+
+    class Meta:
+        """Meta attributes."""
+
+        nullable_fields = [
+            "description",
+        ]
+
+
+class DHCPExclusionFilterForm(NautobotFilterForm):
+    """Filter form to filter searches."""
+
+    q = forms.CharField(
+        required=False,
+        label="Search",
+        help_text="Search within Description.",
+    )
+    scope = DynamicModelChoiceField(
+        queryset=models.DHCPScope.objects.all(),
+        required=False,
+        label="Scope",
+    )
+    model = models.DHCPExclusion
+    fields = [
+        "q",
+        "scope",
+    ]
+
+
+# ---------------------------------------------------------------------------
+# DHCPReservation
+# ---------------------------------------------------------------------------
+
+
+class DHCPReservationForm(NautobotModelForm):
+    """DHCPReservation creation/edit form."""
+
+    class Meta:
+        """Meta attributes."""
+
+        model = models.DHCPReservation
+        fields = "__all__"
+        exclude = BITEMPORAL_FORM_EXCLUDE
+
+
+class DHCPReservationBulkEditForm(TagsBulkEditFormMixin, NautobotBulkEditForm):
+    """DHCPReservation bulk edit form."""
+
+    pk = forms.ModelMultipleChoiceField(queryset=models.DHCPReservation.objects.all(), widget=forms.MultipleHiddenInput)
+    description = forms.CharField(required=False)
+
+    class Meta:
+        """Meta attributes."""
+
+        nullable_fields = [
+            "description",
+        ]
+
+
+class DHCPReservationFilterForm(NautobotFilterForm):
+    """Filter form to filter searches."""
+
+    q = forms.CharField(
+        required=False,
+        label="Search",
+        help_text="Search within Hostname, MAC Address, and Description.",
+    )
+    scope = DynamicModelChoiceField(
+        queryset=models.DHCPScope.objects.all(),
+        required=False,
+        label="Scope",
+    )
+    hostname = forms.CharField(required=False, label="Hostname")
+    model = models.DHCPReservation
+    fields = [
+        "q",
+        "scope",
+        "hostname",
+    ]
+
+
+# ---------------------------------------------------------------------------
+# DHCPClientClass
+# ---------------------------------------------------------------------------
+
+
+class DHCPClientClassForm(NautobotModelForm):
+    """DHCPClientClass creation/edit form."""
+
+    class Meta:
+        """Meta attributes."""
+
+        model = models.DHCPClientClass
+        fields = "__all__"
+        exclude = BITEMPORAL_FORM_EXCLUDE
+
+
+class DHCPClientClassBulkEditForm(TagsBulkEditFormMixin, NautobotBulkEditForm):
+    """DHCPClientClass bulk edit form."""
+
+    pk = forms.ModelMultipleChoiceField(queryset=models.DHCPClientClass.objects.all(), widget=forms.MultipleHiddenInput)
+    description = forms.CharField(required=False)
+
+    class Meta:
+        """Meta attributes."""
+
+        nullable_fields = [
+            "description",
+        ]
+
+
+class DHCPClientClassFilterForm(NautobotFilterForm):
+    """Filter form to filter searches."""
+
+    q = forms.CharField(
+        required=False,
+        label="Search",
+        help_text="Search within Name and Description.",
+    )
+    name = forms.CharField(required=False, label="Name")
+    server = DynamicModelChoiceField(
+        queryset=models.DHCPServer.objects.all(),
+        required=False,
+        label="Server",
+    )
+    model = models.DHCPClientClass
+    fields = [
+        "q",
+        "name",
+        "server",
+    ]
+
+
+# ---------------------------------------------------------------------------
+# DHCPOption
+# ---------------------------------------------------------------------------
+
+
+class DHCPOptionForm(NautobotModelForm):
+    """DHCPOption creation/edit form."""
+
+    class Meta:
+        """Meta attributes."""
+
+        model = models.DHCPOption
+        fields = "__all__"
+        exclude = BITEMPORAL_FORM_EXCLUDE
+
+
+class DHCPOptionBulkEditForm(TagsBulkEditFormMixin, NautobotBulkEditForm):
+    """DHCPOption bulk edit form."""
+
+    pk = forms.ModelMultipleChoiceField(queryset=models.DHCPOption.objects.all(), widget=forms.MultipleHiddenInput)
+
+    class Meta:
+        """Meta attributes."""
+
+        nullable_fields = []
+
+
+class DHCPOptionFilterForm(NautobotFilterForm):
+    """Filter form to filter searches."""
+
+    q = forms.CharField(
+        required=False,
+        label="Search",
+        help_text="Search within Value.",
+    )
+    option_definition = DynamicModelChoiceField(
+        queryset=models.DHCPOptionDefinition.objects.all(),
+        required=False,
+        label="Option Definition",
+    )
+    model = models.DHCPOption
+    fields = [
+        "q",
+        "option_definition",
+    ]
+
+
+# ---------------------------------------------------------------------------
+# DHCPLease
+# ---------------------------------------------------------------------------
+
+
+class DHCPLeaseForm(NautobotModelForm):
+    """DHCPLease creation/edit form."""
+
+    class Meta:
+        """Meta attributes."""
+
+        model = models.DHCPLease
+        fields = "__all__"
+        exclude = BITEMPORAL_FORM_EXCLUDE
+
+
+class DHCPLeaseBulkEditForm(TagsBulkEditFormMixin, NautobotBulkEditForm):
+    """DHCPLease bulk edit form."""
+
+    pk = forms.ModelMultipleChoiceField(queryset=models.DHCPLease.objects.all(), widget=forms.MultipleHiddenInput)
+    description = forms.CharField(required=False)
+
+    class Meta:
+        """Meta attributes."""
+
+        nullable_fields = [
+            "description",
+        ]
+
+
+class DHCPLeaseFilterForm(NautobotFilterForm):
+    """Filter form to filter searches."""
+
+    q = forms.CharField(
+        required=False,
+        label="Search",
+        help_text="Search within Hostname, MAC Address, and Description.",
+    )
+    scope = DynamicModelChoiceField(
+        queryset=models.DHCPScope.objects.all(),
+        required=False,
+        label="Scope",
+    )
+    hostname = forms.CharField(required=False, label="Hostname")
+    model = models.DHCPLease
+    fields = [
+        "q",
+        "scope",
+        "hostname",
+    ]

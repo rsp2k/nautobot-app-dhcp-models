@@ -1,0 +1,240 @@
+"""Filtering for nautobot_dhcp_models."""
+
+import django_filters
+from nautobot.apps.filters import NautobotFilterSet, SearchFilter
+
+from nautobot_dhcp_models import models
+from nautobot_dhcp_models.bitemporal import BITEMPORAL_ENABLED
+
+# django-filter cannot auto-generate a Filter for DateTimeRangeField -- it
+# raises AssertionError at FilterSet class-definition time if `fields="__all__"`
+# tries to include `valid_during` / `recorded_during`. We exclude them here so
+# autogen succeeds; point-in-time querying is provided by the viewset-level
+# `?as_of=<iso8601>` param in `BitemporalAPIMixin` (api/views.py), which runs
+# before the filterset processes any params. On MySQL the bitemporal fields
+# don't exist on the model, so this tuple resolves empty and the `exclude`
+# entry is harmless.
+BITEMPORAL_FILTERSET_EXCLUDE = ("valid_during", "recorded_during", "entry_id") if BITEMPORAL_ENABLED else ()
+
+
+class BitemporalFilterSetMixin(django_filters.FilterSet):
+    """Declare ``?as_of=<iso8601>`` as a no-op filter so strict mode accepts it.
+
+    The actual as_of belief-window switch happens in
+    ``BitemporalAPIMixin.get_queryset()`` (api/views.py) -- but Nautobot
+    enables django-filter's strict mode globally, so the filterset
+    validates query params first and rejects any param it doesn't
+    declare with HTTP 400. Declaring `as_of` here as a method-only
+    filter that returns the queryset unchanged lets the param pass
+    validation; the viewset's mixin then consumes it for real.
+
+    NOTE: Must inherit from ``django_filters.FilterSet`` (not a plain
+    ``object`` mixin) so the FilterSetMetaclass picks up the declared
+    ``as_of`` filter -- the metaclass only walks bases that have a
+    ``declared_filters`` attribute, which only ``FilterSet`` subclasses do.
+    """
+
+    as_of = django_filters.IsoDateTimeFilter(method="_noop_as_of")
+
+    def _noop_as_of(self, queryset, name, value):  # pylint: disable=unused-argument
+        # Handled at the viewset layer in BitemporalAPIMixin.get_queryset().
+        return queryset
+
+
+# ---------------------------------------------------------------------------
+# Non-bitemporal
+# ---------------------------------------------------------------------------
+
+
+class DHCPServerFilterSet(NautobotFilterSet):
+    """Filter for DHCPServer."""
+
+    q = SearchFilter(
+        filter_predicates={
+            "name": "icontains",
+            "description": "icontains",
+        }
+    )
+
+    class Meta:
+        """Meta attributes for filter."""
+
+        model = models.DHCPServer
+        fields = "__all__"
+
+
+class DHCPOptionDefinitionFilterSet(NautobotFilterSet):
+    """Filter for DHCPOptionDefinition."""
+
+    q = SearchFilter(
+        filter_predicates={
+            "name": "icontains",
+            "space": "icontains",
+            "description": "icontains",
+        }
+    )
+
+    class Meta:
+        """Meta attributes for filter."""
+
+        model = models.DHCPOptionDefinition
+        fields = "__all__"
+
+
+# ---------------------------------------------------------------------------
+# Bitemporal
+# ---------------------------------------------------------------------------
+
+
+class DHCPSharedNetworkFilterSet(BitemporalFilterSetMixin, NautobotFilterSet):
+    """Filter for DHCPSharedNetwork."""
+
+    q = SearchFilter(
+        filter_predicates={
+            "name": "icontains",
+            "description": "icontains",
+            "server__name": "icontains",
+        }
+    )
+
+    class Meta:
+        """Meta attributes for filter."""
+
+        model = models.DHCPSharedNetwork
+        fields = "__all__"
+        exclude = BITEMPORAL_FILTERSET_EXCLUDE
+
+
+class DHCPScopeFilterSet(BitemporalFilterSetMixin, NautobotFilterSet):
+    """Filter for DHCPScope."""
+
+    q = SearchFilter(
+        filter_predicates={
+            "name": "icontains",
+            "description": "icontains",
+            "server__name": "icontains",
+        }
+    )
+
+    class Meta:
+        """Meta attributes for filter."""
+
+        model = models.DHCPScope
+        fields = "__all__"
+        exclude = BITEMPORAL_FILTERSET_EXCLUDE
+
+
+class DHCPPoolFilterSet(BitemporalFilterSetMixin, NautobotFilterSet):
+    """Filter for DHCPPool."""
+
+    q = SearchFilter(
+        filter_predicates={
+            "description": "icontains",
+            "scope__server__name": "icontains",
+            "client_class__name": "icontains",
+        }
+    )
+
+    class Meta:
+        """Meta attributes for filter."""
+
+        model = models.DHCPPool
+        # start_address / end_address are VarbinaryIPField (BinaryField), which
+        # django-filter cannot autogenerate a filter for -- exclude them.
+        fields = "__all__"
+        exclude = BITEMPORAL_FILTERSET_EXCLUDE + ("start_address", "end_address")
+
+
+class DHCPExclusionFilterSet(BitemporalFilterSetMixin, NautobotFilterSet):
+    """Filter for DHCPExclusion."""
+
+    q = SearchFilter(
+        filter_predicates={
+            "description": "icontains",
+            "scope__server__name": "icontains",
+        }
+    )
+
+    class Meta:
+        """Meta attributes for filter."""
+
+        model = models.DHCPExclusion
+        fields = "__all__"
+        exclude = BITEMPORAL_FILTERSET_EXCLUDE + ("start_address", "end_address")
+
+
+class DHCPReservationFilterSet(BitemporalFilterSetMixin, NautobotFilterSet):
+    """Filter for DHCPReservation."""
+
+    q = SearchFilter(
+        filter_predicates={
+            "hostname": "icontains",
+            "mac_address": "icontains",
+            "description": "icontains",
+        }
+    )
+
+    class Meta:
+        """Meta attributes for filter."""
+
+        model = models.DHCPReservation
+        fields = "__all__"
+        exclude = BITEMPORAL_FILTERSET_EXCLUDE
+
+
+class DHCPClientClassFilterSet(BitemporalFilterSetMixin, NautobotFilterSet):
+    """Filter for DHCPClientClass."""
+
+    q = SearchFilter(
+        filter_predicates={
+            "name": "icontains",
+            "description": "icontains",
+            "server__name": "icontains",
+        }
+    )
+
+    class Meta:
+        """Meta attributes for filter."""
+
+        model = models.DHCPClientClass
+        fields = "__all__"
+        exclude = BITEMPORAL_FILTERSET_EXCLUDE
+
+
+class DHCPOptionFilterSet(BitemporalFilterSetMixin, NautobotFilterSet):
+    """Filter for DHCPOption."""
+
+    q = SearchFilter(
+        filter_predicates={
+            "value": "icontains",
+            "option_definition__name": "icontains",
+        }
+    )
+
+    class Meta:
+        """Meta attributes for filter."""
+
+        model = models.DHCPOption
+        fields = "__all__"
+        exclude = BITEMPORAL_FILTERSET_EXCLUDE
+
+
+class DHCPLeaseFilterSet(BitemporalFilterSetMixin, NautobotFilterSet):
+    """Filter for DHCPLease."""
+
+    q = SearchFilter(
+        filter_predicates={
+            "hostname": "icontains",
+            "mac_address": "icontains",
+            "description": "icontains",
+        }
+    )
+
+    class Meta:
+        """Meta attributes for filter."""
+
+        model = models.DHCPLease
+        # ip_address is a VarbinaryIPField (BinaryField), which django-filter
+        # cannot autogenerate a filter for -- exclude it.
+        fields = "__all__"
+        exclude = BITEMPORAL_FILTERSET_EXCLUDE + ("ip_address",)

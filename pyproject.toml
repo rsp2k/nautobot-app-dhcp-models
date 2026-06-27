@@ -133,6 +133,12 @@ ignore = [
     "D407", # Missing dashed underline after section
     "D416", # Section name ends in colon
     "E501", # Line too long
+
+    # Conventionally exempt (mirrors the pylint `no-docstring-rgx = "Meta$"`
+    # used by the sibling apps): dunder methods and inner Meta classes don't
+    # carry docstrings.
+    "D105", # Missing docstring in magic method (e.g. __str__)
+    "D106", # Missing docstring in public nested class (Meta)
 ]
 
 [tool.ruff.lint.pydocstyle]
@@ -141,6 +147,8 @@ convention = "google"
 [tool.ruff.lint.per-file-ignores]
 "nautobot_dhcp_models/migrations/*" = [
     "D",
+    "I001",  # generated/curated import order
+    "S608",  # raw SQL is built from controlled table/column constants, not user input
 ]
 "nautobot_dhcp_models/tests/*" = [
     "D",

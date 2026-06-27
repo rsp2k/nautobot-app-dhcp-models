@@ -1,0 +1,349 @@
+"""Tables for nautobot_dhcp_models."""
+
+import django_tables2 as tables
+from nautobot.apps.tables import BaseTable, ButtonsColumn, ToggleColumn
+
+from nautobot_dhcp_models import models
+
+
+class DHCPServerTable(BaseTable):
+    """Table for DHCPServer list view."""
+
+    pk = ToggleColumn()
+    name = tables.Column(linkify=True)
+    status = tables.Column(linkify=True)
+    device = tables.Column(linkify=True)
+    ip_address = tables.Column(linkify=True)
+    actions = ButtonsColumn(
+        models.DHCPServer,
+        buttons=("changelog", "edit", "delete"),
+    )
+
+    class Meta(BaseTable.Meta):
+        """Meta attributes."""
+
+        model = models.DHCPServer
+        fields = (
+            "pk",
+            "name",
+            "vendor",
+            "status",
+            "device",
+            "ip_address",
+            "description",
+            "actions",
+        )
+        default_columns = (
+            "pk",
+            "name",
+            "vendor",
+            "status",
+            "device",
+            "ip_address",
+            "actions",
+        )
+
+
+class DHCPOptionDefinitionTable(BaseTable):
+    """Table for DHCPOptionDefinition list view."""
+
+    pk = ToggleColumn()
+    name = tables.Column(linkify=True)
+    actions = ButtonsColumn(
+        models.DHCPOptionDefinition,
+        buttons=("changelog", "edit", "delete"),
+    )
+
+    class Meta(BaseTable.Meta):
+        """Meta attributes."""
+
+        model = models.DHCPOptionDefinition
+        fields = (
+            "pk",
+            "name",
+            "space",
+            "code",
+            "data_type",
+            "array",
+            "actions",
+        )
+        default_columns = (
+            "pk",
+            "name",
+            "space",
+            "code",
+            "data_type",
+            "array",
+            "actions",
+        )
+
+
+class DHCPSharedNetworkTable(BaseTable):
+    """Table for DHCPSharedNetwork list view."""
+
+    pk = ToggleColumn()
+    name = tables.Column(linkify=True)
+    server = tables.Column(linkify=True)
+    actions = ButtonsColumn(
+        models.DHCPSharedNetwork,
+        buttons=("changelog", "edit", "delete"),
+    )
+
+    class Meta(BaseTable.Meta):
+        """Meta attributes."""
+
+        model = models.DHCPSharedNetwork
+        fields = (
+            "pk",
+            "name",
+            "server",
+            "description",
+            "actions",
+        )
+        default_columns = (
+            "pk",
+            "name",
+            "server",
+            "actions",
+        )
+
+
+class DHCPScopeTable(BaseTable):
+    """Table for DHCPScope list view."""
+
+    pk = ToggleColumn()
+    scope = tables.Column(accessor="prefix", verbose_name="Scope", linkify=True)
+    server = tables.Column(linkify=True)
+    prefix = tables.Column(linkify=True)
+    actions = ButtonsColumn(
+        models.DHCPScope,
+        buttons=("changelog", "edit", "delete"),
+    )
+
+    class Meta(BaseTable.Meta):
+        """Meta attributes."""
+
+        model = models.DHCPScope
+        fields = (
+            "pk",
+            "scope",
+            "server",
+            "prefix",
+            "state",
+            "name",
+            "actions",
+        )
+        default_columns = (
+            "pk",
+            "scope",
+            "server",
+            "prefix",
+            "state",
+            "actions",
+        )
+
+
+class DHCPPoolTable(BaseTable):
+    """Table for DHCPPool list view."""
+
+    pk = ToggleColumn()
+    pool = tables.Column(accessor="start_address", verbose_name="Pool", linkify=True)
+    scope = tables.Column(linkify=True)
+    client_class = tables.Column(linkify=True)
+    actions = ButtonsColumn(
+        models.DHCPPool,
+        buttons=("changelog", "edit", "delete"),
+    )
+
+    class Meta(BaseTable.Meta):
+        """Meta attributes."""
+
+        model = models.DHCPPool
+        fields = (
+            "pk",
+            "pool",
+            "scope",
+            "start_address",
+            "end_address",
+            "client_class",
+            "actions",
+        )
+        default_columns = (
+            "pk",
+            "pool",
+            "scope",
+            "start_address",
+            "end_address",
+            "client_class",
+            "actions",
+        )
+
+
+class DHCPExclusionTable(BaseTable):
+    """Table for DHCPExclusion list view."""
+
+    pk = ToggleColumn()
+    exclusion = tables.Column(accessor="start_address", verbose_name="Exclusion", linkify=True)
+    scope = tables.Column(linkify=True)
+    actions = ButtonsColumn(
+        models.DHCPExclusion,
+        buttons=("changelog", "edit", "delete"),
+    )
+
+    class Meta(BaseTable.Meta):
+        """Meta attributes."""
+
+        model = models.DHCPExclusion
+        fields = (
+            "pk",
+            "exclusion",
+            "scope",
+            "start_address",
+            "end_address",
+            "actions",
+        )
+        default_columns = (
+            "pk",
+            "exclusion",
+            "scope",
+            "start_address",
+            "end_address",
+            "actions",
+        )
+
+
+class DHCPReservationTable(BaseTable):
+    """Table for DHCPReservation list view."""
+
+    pk = ToggleColumn()
+    reservation = tables.Column(accessor="ip_address", verbose_name="Reservation", linkify=True)
+    scope = tables.Column(linkify=True)
+    ip_address = tables.Column(linkify=True)
+    actions = ButtonsColumn(
+        models.DHCPReservation,
+        buttons=("changelog", "edit", "delete"),
+    )
+
+    class Meta(BaseTable.Meta):
+        """Meta attributes."""
+
+        model = models.DHCPReservation
+        fields = (
+            "pk",
+            "reservation",
+            "scope",
+            "ip_address",
+            "mac_address",
+            "hostname",
+            "actions",
+        )
+        default_columns = (
+            "pk",
+            "reservation",
+            "scope",
+            "ip_address",
+            "mac_address",
+            "hostname",
+            "actions",
+        )
+
+
+class DHCPClientClassTable(BaseTable):
+    """Table for DHCPClientClass list view."""
+
+    pk = ToggleColumn()
+    name = tables.Column(linkify=True)
+    server = tables.Column(linkify=True)
+    actions = ButtonsColumn(
+        models.DHCPClientClass,
+        buttons=("changelog", "edit", "delete"),
+    )
+
+    class Meta(BaseTable.Meta):
+        """Meta attributes."""
+
+        model = models.DHCPClientClass
+        fields = (
+            "pk",
+            "name",
+            "server",
+            "match_type",
+            "enabled",
+            "actions",
+        )
+        default_columns = (
+            "pk",
+            "name",
+            "server",
+            "match_type",
+            "enabled",
+            "actions",
+        )
+
+
+class DHCPOptionTable(BaseTable):
+    """Table for DHCPOption list view."""
+
+    pk = ToggleColumn()
+    option = tables.Column(accessor="option_definition", verbose_name="Option", linkify=True)
+    option_definition = tables.Column(linkify=True)
+    actions = ButtonsColumn(
+        models.DHCPOption,
+        buttons=("changelog", "edit", "delete"),
+    )
+
+    class Meta(BaseTable.Meta):
+        """Meta attributes."""
+
+        model = models.DHCPOption
+        fields = (
+            "pk",
+            "option",
+            "option_definition",
+            "value",
+            "actions",
+        )
+        default_columns = (
+            "pk",
+            "option",
+            "option_definition",
+            "value",
+            "actions",
+        )
+
+
+class DHCPLeaseTable(BaseTable):
+    """Table for DHCPLease list view."""
+
+    pk = ToggleColumn()
+    lease = tables.Column(accessor="ip_address", verbose_name="Lease", linkify=True)
+    scope = tables.Column(linkify=True)
+    actions = ButtonsColumn(
+        models.DHCPLease,
+        buttons=("changelog", "edit", "delete"),
+    )
+
+    class Meta(BaseTable.Meta):
+        """Meta attributes."""
+
+        model = models.DHCPLease
+        fields = (
+            "pk",
+            "lease",
+            "scope",
+            "ip_address",
+            "lease_state",
+            "hostname",
+            "expires",
+            "actions",
+        )
+        default_columns = (
+            "pk",
+            "lease",
+            "scope",
+            "ip_address",
+            "lease_state",
+            "hostname",
+            "expires",
+            "actions",
+        )

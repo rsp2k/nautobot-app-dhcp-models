@@ -1,0 +1,285 @@
+"""DHCP Plugin Views."""
+
+from nautobot.apps import views
+
+from nautobot_dhcp_models.api.serializers import (
+    DHCPClientClassSerializer,
+    DHCPExclusionSerializer,
+    DHCPLeaseSerializer,
+    DHCPOptionDefinitionSerializer,
+    DHCPOptionSerializer,
+    DHCPPoolSerializer,
+    DHCPReservationSerializer,
+    DHCPScopeSerializer,
+    DHCPServerSerializer,
+    DHCPSharedNetworkSerializer,
+)
+from nautobot_dhcp_models.filters import (
+    DHCPClientClassFilterSet,
+    DHCPExclusionFilterSet,
+    DHCPLeaseFilterSet,
+    DHCPOptionDefinitionFilterSet,
+    DHCPOptionFilterSet,
+    DHCPPoolFilterSet,
+    DHCPReservationFilterSet,
+    DHCPScopeFilterSet,
+    DHCPServerFilterSet,
+    DHCPSharedNetworkFilterSet,
+)
+from nautobot_dhcp_models.forms import (
+    DHCPClientClassBulkEditForm,
+    DHCPClientClassFilterForm,
+    DHCPClientClassForm,
+    DHCPExclusionBulkEditForm,
+    DHCPExclusionFilterForm,
+    DHCPExclusionForm,
+    DHCPLeaseBulkEditForm,
+    DHCPLeaseFilterForm,
+    DHCPLeaseForm,
+    DHCPOptionBulkEditForm,
+    DHCPOptionDefinitionBulkEditForm,
+    DHCPOptionDefinitionFilterForm,
+    DHCPOptionDefinitionForm,
+    DHCPOptionFilterForm,
+    DHCPOptionForm,
+    DHCPPoolBulkEditForm,
+    DHCPPoolFilterForm,
+    DHCPPoolForm,
+    DHCPReservationBulkEditForm,
+    DHCPReservationFilterForm,
+    DHCPReservationForm,
+    DHCPScopeBulkEditForm,
+    DHCPScopeFilterForm,
+    DHCPScopeForm,
+    DHCPServerBulkEditForm,
+    DHCPServerFilterForm,
+    DHCPServerForm,
+    DHCPSharedNetworkBulkEditForm,
+    DHCPSharedNetworkFilterForm,
+    DHCPSharedNetworkForm,
+)
+from nautobot_dhcp_models.models import (
+    DHCPClientClass,
+    DHCPExclusion,
+    DHCPLease,
+    DHCPOption,
+    DHCPOptionDefinition,
+    DHCPPool,
+    DHCPReservation,
+    DHCPScope,
+    DHCPServer,
+    DHCPSharedNetwork,
+)
+from nautobot_dhcp_models.tables import (
+    DHCPClientClassTable,
+    DHCPExclusionTable,
+    DHCPLeaseTable,
+    DHCPOptionDefinitionTable,
+    DHCPOptionTable,
+    DHCPPoolTable,
+    DHCPReservationTable,
+    DHCPScopeTable,
+    DHCPServerTable,
+    DHCPSharedNetworkTable,
+)
+
+
+class DHCPServerUIViewSet(views.NautobotUIViewSet):
+    """DHCPServer UI ViewSet."""
+
+    form_class = DHCPServerForm
+    bulk_update_form_class = DHCPServerBulkEditForm
+    filterset_class = DHCPServerFilterSet
+    filterset_form_class = DHCPServerFilterForm
+    serializer_class = DHCPServerSerializer
+    lookup_field = "pk"
+    queryset = DHCPServer.objects.all()
+    table_class = DHCPServerTable
+
+
+class DHCPOptionDefinitionUIViewSet(views.NautobotUIViewSet):
+    """DHCPOptionDefinition UI ViewSet."""
+
+    form_class = DHCPOptionDefinitionForm
+    bulk_update_form_class = DHCPOptionDefinitionBulkEditForm
+    filterset_class = DHCPOptionDefinitionFilterSet
+    filterset_form_class = DHCPOptionDefinitionFilterForm
+    serializer_class = DHCPOptionDefinitionSerializer
+    lookup_field = "pk"
+    queryset = DHCPOptionDefinition.objects.all()
+    table_class = DHCPOptionDefinitionTable
+
+
+class DHCPSharedNetworkUIViewSet(views.NautobotUIViewSet):
+    """DHCPSharedNetwork UI ViewSet."""
+
+    form_class = DHCPSharedNetworkForm
+    bulk_update_form_class = DHCPSharedNetworkBulkEditForm
+    filterset_class = DHCPSharedNetworkFilterSet
+    filterset_form_class = DHCPSharedNetworkFilterForm
+    serializer_class = DHCPSharedNetworkSerializer
+    lookup_field = "pk"
+    queryset = DHCPSharedNetwork.objects.all()
+    table_class = DHCPSharedNetworkTable
+
+
+class DHCPScopeUIViewSet(views.NautobotUIViewSet):
+    """DHCPScope UI ViewSet."""
+
+    form_class = DHCPScopeForm
+    bulk_update_form_class = DHCPScopeBulkEditForm
+    filterset_class = DHCPScopeFilterSet
+    filterset_form_class = DHCPScopeFilterForm
+    serializer_class = DHCPScopeSerializer
+    lookup_field = "pk"
+    queryset = DHCPScope.objects.all()
+    table_class = DHCPScopeTable
+
+
+class DHCPPoolUIViewSet(views.NautobotUIViewSet):
+    """DHCPPool UI ViewSet."""
+
+    form_class = DHCPPoolForm
+    bulk_update_form_class = DHCPPoolBulkEditForm
+    filterset_class = DHCPPoolFilterSet
+    filterset_form_class = DHCPPoolFilterForm
+    serializer_class = DHCPPoolSerializer
+    lookup_field = "pk"
+    queryset = DHCPPool.objects.all()
+    table_class = DHCPPoolTable
+
+
+class DHCPExclusionUIViewSet(views.NautobotUIViewSet):
+    """DHCPExclusion UI ViewSet."""
+
+    form_class = DHCPExclusionForm
+    bulk_update_form_class = DHCPExclusionBulkEditForm
+    filterset_class = DHCPExclusionFilterSet
+    filterset_form_class = DHCPExclusionFilterForm
+    serializer_class = DHCPExclusionSerializer
+    lookup_field = "pk"
+    queryset = DHCPExclusion.objects.all()
+    table_class = DHCPExclusionTable
+
+
+class DHCPReservationUIViewSet(views.NautobotUIViewSet):
+    """DHCPReservation UI ViewSet."""
+
+    form_class = DHCPReservationForm
+    bulk_update_form_class = DHCPReservationBulkEditForm
+    filterset_class = DHCPReservationFilterSet
+    filterset_form_class = DHCPReservationFilterForm
+    serializer_class = DHCPReservationSerializer
+    lookup_field = "pk"
+    queryset = DHCPReservation.objects.all()
+    table_class = DHCPReservationTable
+
+
+class DHCPClientClassUIViewSet(views.NautobotUIViewSet):
+    """DHCPClientClass UI ViewSet."""
+
+    form_class = DHCPClientClassForm
+    bulk_update_form_class = DHCPClientClassBulkEditForm
+    filterset_class = DHCPClientClassFilterSet
+    filterset_form_class = DHCPClientClassFilterForm
+    serializer_class = DHCPClientClassSerializer
+    lookup_field = "pk"
+    queryset = DHCPClientClass.objects.all()
+    table_class = DHCPClientClassTable
+
+
+class DHCPOptionUIViewSet(views.NautobotUIViewSet):
+    """DHCPOption UI ViewSet."""
+
+    form_class = DHCPOptionForm
+    bulk_update_form_class = DHCPOptionBulkEditForm
+    filterset_class = DHCPOptionFilterSet
+    filterset_form_class = DHCPOptionFilterForm
+    serializer_class = DHCPOptionSerializer
+    lookup_field = "pk"
+    queryset = DHCPOption.objects.all()
+    table_class = DHCPOptionTable
+
+
+class DHCPLeaseUIViewSet(views.NautobotUIViewSet):
+    """DHCPLease UI ViewSet."""
+
+    form_class = DHCPLeaseForm
+    bulk_update_form_class = DHCPLeaseBulkEditForm
+    filterset_class = DHCPLeaseFilterSet
+    filterset_form_class = DHCPLeaseFilterForm
+    serializer_class = DHCPLeaseSerializer
+    lookup_field = "pk"
+    queryset = DHCPLease.objects.all()
+    table_class = DHCPLeaseTable
+
+
+# ---------------------------------------------------------------- BitemporalHistoryView
+
+from django.http import Http404  # noqa: E402  -- grouped with the history view it serves
+from django.shortcuts import get_object_or_404, render  # noqa: E402
+from django.views import View  # noqa: E402
+
+from nautobot_dhcp_models.bitemporal import BITEMPORAL_ENABLED  # noqa: E402
+
+# Map of URL slug -> model class. Kept here (not in urls.py) so the view can
+# do a single import-time lookup without importing every model individually
+# in the URL conf.
+_HISTORY_MODELS = {}
+
+
+def _register_history_models():
+    """Populate _HISTORY_MODELS lazily to avoid circular imports at module load."""
+    if _HISTORY_MODELS:
+        return
+    from nautobot_dhcp_models import models as m
+
+    _HISTORY_MODELS.update(
+        {
+            "dhcp-shared-network": m.DHCPSharedNetwork,
+            "dhcp-scope": m.DHCPScope,
+            "dhcp-pool": m.DHCPPool,
+            "dhcp-exclusion": m.DHCPExclusion,
+            "dhcp-reservation": m.DHCPReservation,
+            "dhcp-client-class": m.DHCPClientClass,
+            "dhcp-option": m.DHCPOption,
+            "dhcp-lease": m.DHCPLease,
+        }
+    )
+
+
+class BitemporalHistoryView(View):
+    """
+    Render every belief row for one logical object (matched by natural key).
+
+    Compliance/forensics view: "show me everything Nautobot ever believed
+    about this DHCP object." Returns rows ordered by `recorded_during.lower`
+    ascending so the audit trail reads top-to-bottom.
+
+    Disabled on non-Postgres backends -- on MySQL we never produced more than
+    one belief row per natural key, so there's nothing meaningful to show.
+    """
+
+    def get(self, request, model_slug, pk):
+        """Render the belief history for one object, resolved by ``model_slug``."""
+        if not BITEMPORAL_ENABLED:
+            raise Http404("Bitemporal history is only available on PostgreSQL deployments.")
+        _register_history_models()
+        model = _HISTORY_MODELS.get(model_slug)
+        if model is None:
+            raise Http404(f"Unknown bitemporal model: {model_slug}")
+
+        # Walk natural key off the current row -- if the row is amended-away
+        # we still want the history.
+        obj = get_object_or_404(model.all_versions, pk=pk)
+        rows = list(obj.history())
+
+        natural_key = getattr(model, "natural_key_field_names", ())
+        context = {
+            "obj": obj,
+            "model_name": model._meta.verbose_name,
+            "rows": rows,
+            "natural_key": natural_key,
+            "natural_key_values": {field: getattr(obj, field) for field in natural_key},
+        }
+        return render(request, "nautobot_dhcp_models/bitemporal_history.html", context)
