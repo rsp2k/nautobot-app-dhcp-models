@@ -29,6 +29,7 @@ and ``amend()`` falls back to a plain in-place UPDATE there.
 from __future__ import annotations
 
 import os
+import sys
 import uuid
 
 from django.conf import settings
@@ -57,16 +58,26 @@ def _default_db_is_postgres() -> bool:
     Resolved at import time so the rest of the module can branch class-body
     declarations and migration operations on a single boolean.
 
-    Escape hatch: ``NAUTOBOT_DHCP_BITEMPORAL=0`` forces the non-bitemporal path
-    even on Postgres. Two uses: (a) generate the pre-bitemporal ``0001_initial``
-    migration (so it is portable to MySQL, which has no tstzrange), and (b)
-    exercise the MySQL no-op code path in CI without a MySQL server.
+    Escape hatch ``NAUTOBOT_DHCP_BITEMPORAL=0`` forces the non-bitemporal path,
+    but is HONORED ONLY DURING ``makemigrations``. It exists solely to author the
+    portable pre-bitemporal ``0001_initial`` (Postgres declares the tstzrange
+    columns; MySQL has no such type) and to regenerate it after model changes.
+
+    It is deliberately ignored during ``migrate`` and at request/worker runtime.
+    Honoring it there would be a safety hole (Hamilton review C-1/C-2): it would
+    silently un-filter the current-belief managers -- turning the belief log into
+    duplicate live rows and making ``amend()`` a destructive in-place update --
+    and it would desync this app's migration ``state_operations`` (gated on this
+    constant) from its ``database_operations`` (gated on ``connection.vendor``),
+    wedging future migrations. At runtime the engine is the only signal.
     """
-    override = os.getenv("NAUTOBOT_DHCP_BITEMPORAL")
-    if override is not None:
-        return override.strip().lower() not in ("0", "false", "no", "off", "")
     default = settings.DATABASES.get("default", {}) if hasattr(settings, "DATABASES") else {}
-    return _engine_is_postgres(default.get("ENGINE", ""))
+    is_postgres = _engine_is_postgres(default.get("ENGINE", ""))
+    if "makemigrations" in sys.argv:
+        override = os.getenv("NAUTOBOT_DHCP_BITEMPORAL")
+        if override is not None:
+            return override.strip().lower() not in ("0", "false", "no", "off", "")
+    return is_postgres
 
 
 # Module-level constant -- safe because Django settings are loaded before
@@ -189,9 +200,21 @@ class BitemporalMixin(models.Model):
         Django invokes `default=_open_belief_window` PER-FIELD, so the two
         windows land microseconds apart on a fresh instance. The skew breaks
         `as_of(t)` queries where t lands between the two timestamps. If both
-        windows are open and their lower bounds are within ~1ms (i.e., they
-        came from the auto-applied default callable rather than an explicit
-        backdate), snap them to share the recorded timestamp.
+        windows are open and their lower bounds are close (i.e., they came from
+        the auto-applied default callable rather than an explicit backdate),
+        snap them to share the recorded timestamp.
+
+        Tolerance (Hamilton H-3): the two per-field default callables normally
+        land microseconds apart, but a GC pause landing *between* them can widen
+        the gap past a 1 ms threshold, silently leaving the skew in place and
+        breaking ``as_of(t)`` for a ``t`` in the gap. We use 100 ms -- comfortably
+        above any realistic inter-default GC pause, and far below any real
+        backdate (scan/lease windows are seconds-to-days), so a genuine backdate
+        is never mis-snapped. Note this snap runs only on the ``save()`` path;
+        ``bulk_create`` keeps the per-field defaults (acceptable -- ingest sets
+        ``valid_during`` explicitly), which is why the field defaults stay
+        ``_open_belief_window`` rather than ``None`` (None would break bulk_create
+        with a NOT NULL violation).
         """
         if not BITEMPORAL_ENABLED:
             return
@@ -203,11 +226,7 @@ class BitemporalMixin(models.Model):
             delta = abs((valid.lower - recorded.lower).total_seconds())
         except (AttributeError, TypeError):
             return
-        if (
-            valid.upper is None
-            and recorded.upper is None
-            and delta < 0.001  # 1 ms tolerance for "both auto-applied just now"
-        ):
+        if valid.upper is None and recorded.upper is None and delta < 0.1:
             self.valid_during = recorded
 
     objects = BitemporalManager()
@@ -321,9 +340,38 @@ class BitemporalMixin(models.Model):
             self.save()
             return self
 
-        for field, value in field_changes.items():
-            setattr(self, field, value)
-        self._sequenced_amend()
+        # No-op guard (Hamilton H-4a): a re-observation that changes nothing must
+        # NOT mint a belief row. Without this, an SSOT adapter that amends on every
+        # poll grows the belief log without bound (acute on the lease table).
+        if all(getattr(self, field) == value for field, value in field_changes.items()):
+            return self
+
+        # Snapshot identity + the touched fields so a validation failure or a
+        # ConcurrentAmendError leaves ``self`` EXACTLY as the caller passed it
+        # (Hamilton H-2). _sequenced_amend rotates pk/id/entry_id/recorded_during
+        # mid-flight; on any exception we restore them rather than hand back a
+        # poisoned, pk-less instance carrying the rejected values.
+        restore = {field: getattr(self, field) for field in field_changes}
+        restore.update(
+            pk=self.pk,
+            id=self.id,
+            entry_id=self.entry_id,
+            recorded_during=self.recorded_during,
+            _adding=self._state.adding,
+        )
+        try:
+            for field, value in field_changes.items():
+                setattr(self, field, value)
+            self._sequenced_amend()
+        except Exception:
+            for field in field_changes:
+                setattr(self, field, restore[field])
+            self.pk = restore["pk"]
+            self.id = restore["id"]
+            self.entry_id = restore["entry_id"]
+            self.recorded_during = restore["recorded_during"]
+            self._state.adding = restore["_adding"]
+            raise
         return self
 
     def _initialize_bitemporal_fields_if_needed(self) -> None:

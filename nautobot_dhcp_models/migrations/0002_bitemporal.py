@@ -11,8 +11,9 @@ For each bitemporal table this migration (on Postgres):
    fresh ``entry_id`` (a no-op on a fresh install, meaningful on a re-run).
 3. Drops the prior ``UNIQUE`` natural-key constraint (it would reject every
    successor row after an amend).
-4. Installs a partial unique index ``WHERE upper(recorded_during) IS NULL`` so
-   at most one current-belief row per natural key exists.
+4. Installs a partial unique index ``WHERE upper_inf(recorded_during)`` so at
+   most one current-belief row per natural key exists (the predicate matches the
+   ORM's ``recorded_during__upper_inf`` filter so the planner can use the index).
 5. Installs a GiST exclusion constraint (requires ``btree_gist``) forbidding
    overlapping current-belief windows for the same natural key.
 
@@ -147,12 +148,16 @@ def apply_bitemporal(apps, schema_editor):
             )
 
         # 5. Partial unique index -- at most one current belief per natural key.
+        # The predicate uses upper_inf(recorded_during) (not "upper(...) IS NULL")
+        # so it matches the ORM's `recorded_during__upper_inf=True` filter exactly,
+        # letting the planner use this index for the default "current beliefs"
+        # manager query instead of a scan (Hamilton M-1; acute on the lease table).
         index_cols = ", ".join(index_exprs)
         cursor.execute(
             f"""
             CREATE UNIQUE INDEX IF NOT EXISTS {short}_current_unique
                 ON {table} ({index_cols})
-                WHERE upper(recorded_during) IS NULL;
+                WHERE upper_inf(recorded_during);
             """
         )
 
@@ -167,22 +172,42 @@ def apply_bitemporal(apps, schema_editor):
                 EXCLUDE USING gist (
                     {gist_expressions},
                     recorded_during WITH &&
-                ) WHERE (upper(recorded_during) IS NULL);
+                ) WHERE (upper_inf(recorded_during));
             """
         )
 
+    # H-4b: wire-time lookups (DHCPLease.for_wire_time -> valid_during @> t) are a
+    # documented query path on the highest-volume table; without this GiST index
+    # they sequentially scan the entire lease belief log. DROP-then-CREATE keeps
+    # the migration idempotent on retry.
+    cursor.execute("DROP INDEX IF EXISTS dhcplease_valid_during_gist;")
+    cursor.execute(f"CREATE INDEX dhcplease_valid_during_gist ON {APP_PREFIX}dhcplease USING gist (valid_during);")
+
 
 def unapply_bitemporal(apps, schema_editor):
-    """Reverse: drop new constraints/indexes/columns, restore the prior unique."""
+    """Reverse: drop new constraints/indexes/columns, restore the prior unique.
+
+    WARNING -- this reverse is LOSSY BY NECESSITY (Hamilton H-1). Once amends have
+    run, each bitemporal table legitimately holds multiple rows per natural key
+    (the current belief plus every superseded one). The pre-bitemporal schema's
+    plain ``UNIQUE(natural key)`` cannot coexist with those, so before restoring
+    it we DELETE every superseded belief row (``not upper_inf(recorded_during)``),
+    collapsing the table to current beliefs only. Rolling 0002 back therefore
+    DESTROYS the belief history. Back up first if that history matters.
+    """
     if schema_editor.connection.vendor != "postgresql":
         return
 
     cursor = schema_editor.connection.cursor()
+    cursor.execute("DROP INDEX IF EXISTS dhcplease_valid_during_gist;")
     for short, drop_cols, _index_exprs in BITEMPORAL_TABLES:
         table = APP_PREFIX + short
         cursor.execute(f"ALTER TABLE {table} DROP CONSTRAINT IF EXISTS {short}_no_belief_overlap;")
         cursor.execute(f"DROP INDEX IF EXISTS {short}_current_unique;")
         if drop_cols:
+            # Collapse to current beliefs so the plain UNIQUE can be restored.
+            # This is the lossy step described in the docstring.
+            cursor.execute(f"DELETE FROM {table} WHERE NOT upper_inf(recorded_during);")
             nk_cols = ", ".join(drop_cols)
             cursor.execute(f"ALTER TABLE {table} ADD CONSTRAINT {short}_natural_unique UNIQUE ({nk_cols});")
         cursor.execute(

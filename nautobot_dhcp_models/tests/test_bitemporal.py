@@ -119,7 +119,7 @@ class PartialUniqueIndexTests(TestCase):
     def test_duplicate_current_belief_rejected(self):
         with self.assertRaises(IntegrityError), transaction.atomic():
             # A second current scope for the same (server, prefix) violates the
-            # partial unique index WHERE upper(recorded_during) IS NULL.
+            # partial unique index WHERE upper_inf(recorded_during).
             dup = models.DHCPScope(server=self.server, prefix=self.prefix, name="dup")
             dup.save()
 
@@ -258,6 +258,55 @@ class AmendConcurrencyTests(TestCase):
         )
         with self.assertRaises(ConcurrentAmendError):
             res.amend(hostname="late")
+
+
+@unittest.skipUnless(BITEMPORAL_ENABLED, "Bitemporal features require PostgreSQL")
+class AmendRobustnessTests(TestCase):
+    """Hamilton H-2/H-4a: amend() is a no-op when nothing changes, and restores
+    ``self`` cleanly when the successor fails validation."""
+
+    @classmethod
+    def setUpTestData(cls):
+        setup_dhcp_fixtures(cls)
+
+    def test_noop_amend_creates_no_belief_row(self):
+        res = models.DHCPReservation.objects.create(
+            scope=self.scope, ip_address=self.ip1, mac_address="aa:bb:cc:dd:ee:01", hostname="printer"
+        )
+        original_pk = res.pk
+        res.amend(hostname="printer")  # identical -> no-op
+        self.assertEqual(res.pk, original_pk)
+        self.assertEqual(models.DHCPReservation.all_versions.filter(scope=self.scope, ip_address=self.ip1).count(), 1)
+
+    def test_failed_amend_leaves_self_and_db_intact(self):
+        from django.core.exceptions import ValidationError
+        from nautobot.ipam.models import IPAddress, Prefix
+
+        Prefix.objects.create(prefix="2001:db8::/64", namespace=self.namespace, type="Network", status=self.status)
+        v6 = IPAddress.objects.create(address="2001:db8::1/128", namespace=self.namespace, status=self.status)
+
+        res = models.DHCPReservation.objects.create(
+            scope=self.scope, ip_address=self.ip1, mac_address="aa:bb:cc:dd:ee:02"
+        )
+        original_pk, original_entry, original_ip = res.pk, res.entry_id, res.ip_address
+
+        # amend to an IPv6 address -> clean() rejects it inside _sequenced_amend.
+        with self.assertRaises(ValidationError):
+            res.amend(ip_address=v6)
+
+        # self must be restored to the pre-amend state, not a poisoned pk-less row.
+        self.assertEqual(res.pk, original_pk)
+        self.assertEqual(res.entry_id, original_entry)
+        self.assertEqual(res.ip_address, original_ip)
+        self.assertFalse(res._state.adding)
+        # The prior belief is still the single current row; nothing was closed.
+        rows = models.DHCPReservation.all_versions.filter(scope=self.scope, ip_address=self.ip1)
+        self.assertEqual(rows.count(), 1)
+        self.assertIsNone(rows.first().recorded_during.upper)
+        # And the restored instance still saves in place without minting a row.
+        res.hostname = "ok"
+        res.save()
+        self.assertEqual(res.pk, original_pk)
 
 
 @unittest.skipUnless(BITEMPORAL_ENABLED, "Bitemporal features require PostgreSQL")

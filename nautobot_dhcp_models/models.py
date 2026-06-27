@@ -407,7 +407,7 @@ class DHCPExclusion(BitemporalMixin, PrimaryModel):
         return f"exclude {self.start_address} - {self.end_address}"
 
 
-@extras_features(*COMMON_EXTRAS, "statuses")
+@extras_features(*COMMON_EXTRAS)
 class DHCPReservation(BitemporalMixin, PrimaryModel):
     """A fixed IP<->identifier binding -- Kea host reservation / MS reservation."""
 
