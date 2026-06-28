@@ -2,7 +2,9 @@
 
 Reads the *current beliefs* (the default manager) scoped to a single DHCP server
 by name, so the diff is against what Nautobot currently believes that server's
-config + leases to be. Shared by every vendor source adapter.
+config + leases to be. Shared by every vendor source adapter. Handles both IPv4
+and IPv6 (incl. prefix-delegation) records uniformly via the ``family``
+discriminator -- the loaders read whatever family the stored scope carries.
 """
 
 from __future__ import annotations
@@ -11,14 +13,26 @@ from diffsync import Adapter
 
 from nautobot_dhcp_models.ssot.helpers import canonical_dt
 from nautobot_dhcp_models.ssot.nautobot import (
+    NautobotDhcpDelegatedPrefixReservation,
     NautobotDhcpExclusion,
     NautobotDhcpLease,
     NautobotDhcpOption,
     NautobotDhcpPool,
+    NautobotDhcpPrefixDelegationPool,
     NautobotDhcpReservation,
     NautobotDhcpScope,
     NautobotDhcpServer,
 )
+
+
+def _pd_pool_key(pdp) -> str:
+    """Build the DiffSync pd_pool identity string ``<prefix>/<prefix_len>-<delegated_len>``."""
+    return f"{pdp.prefix}/{pdp.prefix_length}-{pdp.delegated_length}"
+
+
+def _excl(value) -> str:
+    """Render a nullable VarbinaryIP excluded-prefix as a string ('' when unset)."""
+    return str(value) if value else ""
 
 
 class NautobotAdapter(Adapter):
@@ -29,6 +43,8 @@ class NautobotAdapter(Adapter):
     dhcppool = NautobotDhcpPool
     dhcpexclusion = NautobotDhcpExclusion
     dhcpreservation = NautobotDhcpReservation
+    dhcpprefixdelegationpool = NautobotDhcpPrefixDelegationPool
+    dhcpdelegatedprefixreservation = NautobotDhcpDelegatedPrefixReservation
     dhcpoption = NautobotDhcpOption
     dhcplease = NautobotDhcpLease
 
@@ -38,6 +54,8 @@ class NautobotAdapter(Adapter):
         "dhcppool",
         "dhcpexclusion",
         "dhcpreservation",
+        "dhcpprefixdelegationpool",
+        "dhcpdelegatedprefixreservation",
         "dhcpoption",
         "dhcplease",
     )
@@ -51,10 +69,12 @@ class NautobotAdapter(Adapter):
     def load(self) -> None:
         """Pull this server's current-belief records out of dhcp-models."""
         from nautobot_dhcp_models.models import (
+            DHCPDelegatedPrefixReservation,
             DHCPExclusion,
             DHCPLease,
             DHCPOption,
             DHCPPool,
+            DHCPPrefixDelegationPool,
             DHCPReservation,
             DHCPScope,
             DHCPServer,
@@ -72,6 +92,15 @@ class NautobotAdapter(Adapter):
                     state=scope.state,
                     default_lease_time=scope.default_lease_time,
                     description=scope.description,
+                    preferred_lifetime=scope.preferred_lifetime,
+                    rapid_commit=scope.rapid_commit,
+                    allocator=scope.allocator,
+                    pd_allocator=scope.pd_allocator,
+                    relay_addresses=list(scope.relay_addresses or []),
+                    interface=scope.interface,
+                    interface_id=scope.interface_id,
+                    reservations_in_subnet=scope.reservations_in_subnet,
+                    reservations_out_of_pool=scope.reservations_out_of_pool,
                 )
             )
 
@@ -105,10 +134,47 @@ class NautobotAdapter(Adapter):
                     server_name=self.server_name,
                     prefix=str(res.scope.prefix.prefix),
                     ip_address=str(res.ip_address.host),
+                    identifier_type=res.identifier_type,
                     mac_address=res.mac_address,
+                    duid=res.duid,
                     hostname=res.hostname,
                     reservation_type=res.reservation_type,
                     description=res.description,
+                )
+            )
+
+        for pdp in DHCPPrefixDelegationPool.objects.filter(scope__server__name=self.server_name).select_related(
+            "scope__prefix"
+        ):
+            self.add(
+                self.dhcpprefixdelegationpool(
+                    server_name=self.server_name,
+                    prefix=str(pdp.scope.prefix.prefix),
+                    pd_prefix=str(pdp.prefix),
+                    prefix_length=pdp.prefix_length,
+                    delegated_length=pdp.delegated_length,
+                    excluded_prefix=_excl(pdp.excluded_prefix),
+                    excluded_prefix_length=pdp.excluded_prefix_length,
+                    description=pdp.description,
+                )
+            )
+
+        for dpr in DHCPDelegatedPrefixReservation.objects.filter(
+            scope__server__name=self.server_name
+        ).select_related("scope__prefix"):
+            self.add(
+                self.dhcpdelegatedprefixreservation(
+                    server_name=self.server_name,
+                    prefix=str(dpr.scope.prefix.prefix),
+                    delegated_prefix=str(dpr.delegated_prefix),
+                    delegated_prefix_length=dpr.delegated_prefix_length,
+                    identifier_type=dpr.identifier_type,
+                    duid=dpr.duid,
+                    mac_address=dpr.mac_address,
+                    hostname=dpr.hostname,
+                    excluded_prefix=_excl(dpr.excluded_prefix),
+                    excluded_prefix_length=dpr.excluded_prefix_length,
+                    description=dpr.description,
                 )
             )
 
@@ -121,37 +187,52 @@ class NautobotAdapter(Adapter):
                     prefix=str(lease.scope.prefix.prefix),
                     ip_address=str(lease.ip_address),
                     mac_address=lease.mac_address,
+                    duid=lease.duid,
                     hostname=lease.hostname,
                     lease_state=lease.lease_state,
+                    lease_type=lease.lease_type,
+                    prefix_length=lease.prefix_length,
                     expires=canonical_dt(lease.expires),
                 )
             )
 
     def _load_options(self, DHCPOption) -> None:
         for opt in DHCPOption.objects.filter(server__name=self.server_name).select_related("option_definition"):
-            self._add_option(opt, scope_prefix="", reservation_ip="")
+            self._add_option(opt, scope_prefix="", pd_pool_key="", reservation_ip="")
         for opt in DHCPOption.objects.filter(scope__server__name=self.server_name).select_related(
             "scope__prefix", "option_definition"
         ):
-            self._add_option(opt, scope_prefix=str(opt.scope.prefix.prefix), reservation_ip="")
+            self._add_option(opt, scope_prefix=str(opt.scope.prefix.prefix), pd_pool_key="", reservation_ip="")
+        for opt in DHCPOption.objects.filter(pd_pool__scope__server__name=self.server_name).select_related(
+            "pd_pool__scope__prefix", "option_definition"
+        ):
+            self._add_option(
+                opt,
+                scope_prefix=str(opt.pd_pool.scope.prefix.prefix),
+                pd_pool_key=_pd_pool_key(opt.pd_pool),
+                reservation_ip="",
+            )
         for opt in DHCPOption.objects.filter(reservation__scope__server__name=self.server_name).select_related(
             "reservation__scope__prefix", "reservation__ip_address", "option_definition"
         ):
             self._add_option(
                 opt,
                 scope_prefix=str(opt.reservation.scope.prefix.prefix),
+                pd_pool_key="",
                 reservation_ip=str(opt.reservation.ip_address.host),
             )
 
-    def _add_option(self, opt, scope_prefix: str, reservation_ip: str) -> None:
+    def _add_option(self, opt, scope_prefix: str, pd_pool_key: str, reservation_ip: str) -> None:
         self.add(
             self.dhcpoption(
                 server_name=self.server_name,
                 scope_prefix=scope_prefix,
+                pd_pool_key=pd_pool_key,
                 reservation_ip=reservation_ip,
                 code=opt.option_definition.code,
                 value=opt.value,
                 option_name=opt.option_definition.name,
                 data_type=opt.option_definition.data_type,
+                space=opt.option_definition.space,
             )
         )

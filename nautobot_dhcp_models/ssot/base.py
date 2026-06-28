@@ -24,11 +24,30 @@ class DhcpServer(DiffSyncModel):
 
 
 class DhcpScope(DiffSyncModel):
-    """A scope/subnet, keyed by (server, prefix)."""
+    """A scope/subnet, keyed by (server, prefix).
+
+    The v6/PD operational fields default to neutral values, so an IPv4 scope (which
+    never sets them) produces no diff churn against either adapter; they only carry
+    signal for DHCPv6 subnets synced from a Kea ``Dhcp6`` config.
+    """
 
     _modelname = "dhcpscope"
     _identifiers = ("server_name", "prefix")
-    _attributes = ("name", "state", "default_lease_time", "description")
+    _attributes = (
+        "name",
+        "state",
+        "default_lease_time",
+        "description",
+        "preferred_lifetime",
+        "rapid_commit",
+        "allocator",
+        "pd_allocator",
+        "relay_addresses",
+        "interface",
+        "interface_id",
+        "reservations_in_subnet",
+        "reservations_out_of_pool",
+    )
 
     server_name: str
     prefix: str  # CIDR, e.g. "10.0.10.0/24"
@@ -36,6 +55,16 @@ class DhcpScope(DiffSyncModel):
     state: str = "enabled"
     default_lease_time: int = 86400
     description: str = ""
+    # DHCPv6 / prefix-delegation operational fields.
+    preferred_lifetime: int | None = None
+    rapid_commit: bool | None = None
+    allocator: str = ""
+    pd_allocator: str = ""
+    relay_addresses: list[str] = []
+    interface: str = ""
+    interface_id: str = ""
+    reservations_in_subnet: bool | None = None
+    reservations_out_of_pool: bool | None = None
 
 
 class DhcpPool(DiffSyncModel):
@@ -67,54 +96,123 @@ class DhcpExclusion(DiffSyncModel):
 
 
 class DhcpReservation(DiffSyncModel):
-    """A static host reservation, keyed by (server, prefix, ip)."""
+    """A static host reservation, keyed by (server, prefix, ip).
+
+    ``identifier_type``/``duid`` carry the DHCPv6 identity; for IPv4 reservations
+    they stay at their hw-address defaults and produce no diff.
+    """
 
     _modelname = "dhcpreservation"
     _identifiers = ("server_name", "prefix", "ip_address")
-    _attributes = ("mac_address", "hostname", "reservation_type", "description")
+    _attributes = ("identifier_type", "mac_address", "duid", "hostname", "reservation_type", "description")
 
     server_name: str
     prefix: str
     ip_address: str
+    identifier_type: str = "hw-address"
     mac_address: str = ""
+    duid: str = ""
     hostname: str = ""
     reservation_type: str = "dhcp"
     description: str = ""
 
 
+class DhcpPrefixDelegationPool(DiffSyncModel):
+    """A DHCPv6 prefix-delegation pool (Kea ``pd-pools``), scoped to a subnet.
+
+    Keyed by the delegating prefix + its length + the delegated length within a
+    scope, mirroring the ORM natural key.
+    """
+
+    _modelname = "dhcpprefixdelegationpool"
+    _identifiers = ("server_name", "prefix", "pd_prefix", "prefix_length", "delegated_length")
+    _attributes = ("excluded_prefix", "excluded_prefix_length", "description")
+
+    server_name: str
+    prefix: str  # the owning scope's CIDR
+    pd_prefix: str  # the delegating prefix base, e.g. "2001:db8:cafe::"
+    prefix_length: int
+    delegated_length: int
+    excluded_prefix: str = ""
+    excluded_prefix_length: int | None = None
+    description: str = ""
+
+
+class DhcpDelegatedPrefixReservation(DiffSyncModel):
+    """A reserved delegated prefix for a specific DHCPv6 client (keyed by DUID)."""
+
+    _modelname = "dhcpdelegatedprefixreservation"
+    _identifiers = ("server_name", "prefix", "delegated_prefix", "delegated_prefix_length")
+    _attributes = (
+        "identifier_type",
+        "duid",
+        "mac_address",
+        "hostname",
+        "excluded_prefix",
+        "excluded_prefix_length",
+        "description",
+    )
+
+    server_name: str
+    prefix: str  # the owning scope's CIDR
+    delegated_prefix: str
+    delegated_prefix_length: int
+    identifier_type: str = "duid"
+    duid: str = ""
+    mac_address: str = ""
+    hostname: str = ""
+    excluded_prefix: str = ""
+    excluded_prefix_length: int | None = None
+    description: str = ""
+
+
 class DhcpLease(DiffSyncModel):
-    """An observed dynamic lease, keyed by (server, prefix, ip)."""
+    """An observed dynamic lease, keyed by (server, prefix, ip).
+
+    For an IA_PD lease ``lease_type='pd'`` and ``ip_address`` holds the delegated
+    prefix's base address with ``prefix_length`` its length.
+    """
 
     _modelname = "dhcplease"
     _identifiers = ("server_name", "prefix", "ip_address")
-    _attributes = ("mac_address", "hostname", "lease_state", "expires")
+    _attributes = ("mac_address", "duid", "hostname", "lease_state", "lease_type", "prefix_length", "expires")
 
     server_name: str
     prefix: str
     ip_address: str
     mac_address: str = ""
+    duid: str = ""
     hostname: str = ""
     lease_state: str = "active"
+    lease_type: str = "na"
+    prefix_length: int | None = None
     expires: str = ""  # canonical ISO-8601, "" if unknown
 
 
 class DhcpOption(DiffSyncModel):
-    """An option value applied at the server, scope, or reservation level.
+    """An option value applied at the server, scope, pd-pool, or reservation level.
 
-    The parent level is encoded in the identifiers: ``scope_prefix`` and
-    ``reservation_ip`` are empty strings for levels that don't apply, so
-    server-level = ("", ""), scope-level = (prefix, ""), reservation-level =
-    (prefix, ip). Together with the server and option code that is a unique key.
+    The parent level is encoded in the identifiers: ``scope_prefix``,
+    ``pd_pool_key`` and ``reservation_ip`` are empty strings for levels that don't
+    apply, so server-level = ("", "", ""), scope-level = (prefix, "", ""),
+    pd-pool-level = (prefix, pd_pool_key, ""), reservation-level = (prefix, "", ip).
+    Together with the server and option code that is a unique key.
     """
 
     _modelname = "dhcpoption"
-    _identifiers = ("server_name", "scope_prefix", "reservation_ip", "code")
-    _attributes = ("value", "option_name", "data_type")
+    _identifiers = ("server_name", "scope_prefix", "pd_pool_key", "reservation_ip", "code")
+    _attributes = ("value", "option_name", "data_type", "space")
 
     server_name: str
     scope_prefix: str
+    pd_pool_key: str = ""  # "<pd_prefix>/<prefix_length>-<delegated_length>" for a pd-pool option
     reservation_ip: str
     code: int
     value: str = ""
     option_name: str = ""
     data_type: str = "string"
+    # Option space ("dhcp4"/"dhcp6"). Must be an attribute (not just a declared
+    # field): DiffSync only passes _identifiers + _attributes to create(), so a
+    # bare field would never reach the target and v6 options would be mis-stored
+    # in the dhcp4 space. It's still parent-determined, so it never actually drifts.
+    space: str = "dhcp4"

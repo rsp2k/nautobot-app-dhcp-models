@@ -19,13 +19,32 @@ import datetime
 from typing import Any
 
 from nautobot_dhcp_models.ssot.base import (
+    DhcpDelegatedPrefixReservation,
     DhcpExclusion,
     DhcpLease,
     DhcpOption,
     DhcpPool,
+    DhcpPrefixDelegationPool,
     DhcpReservation,
     DhcpScope,
     DhcpServer,
+)
+
+# Scope attribute fields shared by create/update (keeps the two in lockstep).
+_SCOPE_FIELDS = (
+    "name",
+    "state",
+    "default_lease_time",
+    "description",
+    "preferred_lifetime",
+    "rapid_commit",
+    "allocator",
+    "pd_allocator",
+    "relay_addresses",
+    "interface",
+    "interface_id",
+    "reservations_in_subnet",
+    "reservations_out_of_pool",
 )
 
 # --------------------------------------------------------------------------- helpers
@@ -54,11 +73,24 @@ def _get_or_create_prefix(cidr: str):
     return prefix
 
 
+def _parse_pd_pool_key(key: str):
+    """Parse a ``"<pd_prefix>/<prefix_length>-<delegated_length>"`` key into its parts.
+
+    >>> _parse_pd_pool_key("2001:db8:cafe::/48-56")
+    ('2001:db8:cafe::', 48, 56)
+    """
+    prefix_part, delegated_length = key.rsplit("-", 1)
+    pd_prefix, prefix_length = prefix_part.rsplit("/", 1)
+    return pd_prefix, int(prefix_length), int(delegated_length)
+
+
 def _get_or_create_ipaddress(ip: str):
     from nautobot.ipam.models import IPAddress
 
     host = ip.split("/")[0]
-    address = ip if "/" in ip else f"{ip}/32"
+    # Pick the host-route mask by family: /128 for IPv6, /32 for IPv4.
+    default_mask = "/128" if ":" in host else "/32"
+    address = ip if "/" in ip else f"{ip}{default_mask}"
     # `namespace` isn't a queryable field on IPAddress (it lives on parent), so we
     # can't use get_or_create(namespace=...). Look up by host within the Global
     # namespace; create with the namespace kwarg (resolved to a parent prefix).
@@ -106,11 +138,11 @@ def _lease_window(expires_iso: str):
     return DateTimeTZRange(lower=now, upper=upper, bounds="[)")
 
 
-def _option_definition(code: int, name: str, data_type: str):
+def _option_definition(code: int, name: str, data_type: str, space: str = "dhcp4"):
     from nautobot_dhcp_models.models import DHCPOptionDefinition
 
     optdef, _ = DHCPOptionDefinition.objects.get_or_create(
-        space="dhcp4",
+        space=space,
         code=code,
         defaults={"name": name or f"option-{code}", "data_type": data_type or "string"},
     )
@@ -160,19 +192,17 @@ class NautobotDhcpScope(DhcpScope):
     def create(cls, adapter, ids: dict[str, Any], attrs: dict[str, Any]):
         from nautobot_dhcp_models.models import DHCPScope
 
+        fields = {f: attrs[f] for f in _SCOPE_FIELDS if f in attrs}
         DHCPScope.objects.create(
             server=_resolve_server(ids["server_name"]),
             prefix=_get_or_create_prefix(ids["prefix"]),
-            name=attrs.get("name", ""),
-            state=attrs.get("state", "enabled"),
-            default_lease_time=attrs.get("default_lease_time", 86400),
-            description=attrs.get("description", ""),
+            **fields,
         )
         return super().create(adapter, ids, attrs)
 
     def update(self, attrs: dict[str, Any]):
         scope = _resolve_scope(self.server_name, self.prefix)
-        drift = {k: v for k, v in attrs.items() if k in ("name", "state", "default_lease_time", "description")}
+        drift = {k: v for k, v in attrs.items() if k in _SCOPE_FIELDS}
         if drift:
             scope.amend(**drift)
         return super().update(attrs)
@@ -265,11 +295,12 @@ class NautobotDhcpReservation(DhcpReservation):
         DHCPReservation.objects.create(
             scope=_resolve_scope(ids["server_name"], ids["prefix"]),
             ip_address=_get_or_create_ipaddress(ids["ip_address"]),
+            identifier_type=attrs.get("identifier_type", "hw-address"),
             mac_address=attrs.get("mac_address", ""),
+            duid=attrs.get("duid", ""),
             hostname=attrs.get("hostname", ""),
             reservation_type=attrs.get("reservation_type", "dhcp"),
             description=attrs.get("description", ""),
-            identifier_type="hw-address",
         )
         return super().create(adapter, ids, attrs)
 
@@ -282,7 +313,11 @@ class NautobotDhcpReservation(DhcpReservation):
         )
 
     def update(self, attrs: dict[str, Any]):
-        drift = {k: v for k, v in attrs.items() if k in ("mac_address", "hostname", "reservation_type", "description")}
+        drift = {
+            k: v
+            for k, v in attrs.items()
+            if k in ("identifier_type", "mac_address", "duid", "hostname", "reservation_type", "description")
+        }
         if drift:
             self._resolve().amend(**drift)
         return super().update(attrs)
@@ -302,31 +337,41 @@ class NautobotDhcpLease(DhcpLease):
             scope=_resolve_scope(ids["server_name"], ids["prefix"]),
             ip_address=ids["ip_address"],
             mac_address=attrs.get("mac_address", ""),
+            duid=attrs.get("duid", ""),
             hostname=attrs.get("hostname", ""),
             lease_state=attrs.get("lease_state", "active"),
+            lease_type=attrs.get("lease_type", "na"),
+            prefix_length=attrs.get("prefix_length"),
             expires=_parse_dt(attrs.get("expires", "")),
             valid_during=_lease_window(attrs.get("expires", "")),
         )
         return super().create(adapter, ids, attrs)
 
     def update(self, attrs: dict[str, Any]):
-        """Churn-control: new holder (MAC change) -> amend(); same binding -> save()."""
+        """Churn-control: new holder (MAC or DUID change) -> amend(); same binding -> save()."""
         from nautobot_dhcp_models.models import DHCPLease
 
         lease = DHCPLease.objects.get(scope=_resolve_scope(self.server_name, self.prefix), ip_address=self.ip_address)
         new_mac = attrs.get("mac_address", self.mac_address)
+        new_duid = attrs.get("duid", self.duid)
         expires_iso = attrs.get("expires", self.expires)
+        holder_changed = ("mac_address" in attrs and new_mac != lease.mac_address) or (
+            "duid" in attrs and new_duid != lease.duid
+        )
 
-        if "mac_address" in attrs and new_mac != lease.mac_address:
+        if holder_changed:
             lease.amend(
                 mac_address=new_mac,
+                duid=new_duid,
                 hostname=attrs.get("hostname", self.hostname),
                 lease_state=attrs.get("lease_state", self.lease_state),
+                lease_type=attrs.get("lease_type", self.lease_type),
+                prefix_length=attrs.get("prefix_length", self.prefix_length),
                 expires=_parse_dt(expires_iso),
                 valid_during=_lease_window(expires_iso),
             )
         else:
-            for field in ("hostname", "lease_state"):
+            for field in ("hostname", "lease_state", "lease_type", "prefix_length"):
                 if field in attrs:
                     setattr(lease, field, attrs[field])
             if "expires" in attrs:
@@ -347,7 +392,7 @@ class NautobotDhcpLease(DhcpLease):
 
 class NautobotDhcpOption(DhcpOption):
     @classmethod
-    def _parent_kwargs(cls, server_name, scope_prefix, reservation_ip):
+    def _parent_kwargs(cls, server_name, scope_prefix, pd_pool_key, reservation_ip):
         """Return the single parent FK kwarg for a DHCPOption at this level."""
         if reservation_ip:
             from nautobot_dhcp_models.models import DHCPReservation
@@ -355,6 +400,15 @@ class NautobotDhcpOption(DhcpOption):
             scope = _resolve_scope(server_name, scope_prefix)
             reservation = DHCPReservation.objects.get(scope=scope, ip_address__host=reservation_ip)
             return {"reservation": reservation}
+        if pd_pool_key:
+            from nautobot_dhcp_models.models import DHCPPrefixDelegationPool
+
+            scope = _resolve_scope(server_name, scope_prefix)
+            pd_prefix, prefix_length, delegated_length = _parse_pd_pool_key(pd_pool_key)
+            pd_pool = DHCPPrefixDelegationPool.objects.get(
+                scope=scope, prefix=pd_prefix, prefix_length=prefix_length, delegated_length=delegated_length
+            )
+            return {"pd_pool": pd_pool}
         if scope_prefix:
             return {"scope": _resolve_scope(server_name, scope_prefix)}
         return {"server": _resolve_server(server_name)}
@@ -363,8 +417,12 @@ class NautobotDhcpOption(DhcpOption):
     def create(cls, adapter, ids: dict[str, Any], attrs: dict[str, Any]):
         from nautobot_dhcp_models.models import DHCPOption
 
-        parent = cls._parent_kwargs(ids["server_name"], ids["scope_prefix"], ids["reservation_ip"])
-        optdef = _option_definition(ids["code"], attrs.get("option_name", ""), attrs.get("data_type", "string"))
+        parent = cls._parent_kwargs(
+            ids["server_name"], ids["scope_prefix"], ids["pd_pool_key"], ids["reservation_ip"]
+        )
+        optdef = _option_definition(
+            ids["code"], attrs.get("option_name", ""), attrs.get("data_type", "string"), space=attrs.get("space", "dhcp4")
+        )
         DHCPOption.objects.create(
             option_definition=optdef,
             value=attrs.get("value", ""),
@@ -375,12 +433,98 @@ class NautobotDhcpOption(DhcpOption):
     def _resolve(self):
         from nautobot_dhcp_models.models import DHCPOption
 
-        parent = self._parent_kwargs(self.server_name, self.scope_prefix, self.reservation_ip)
-        return DHCPOption.objects.get(option_definition__space="dhcp4", option_definition__code=self.code, **parent)
+        parent = self._parent_kwargs(self.server_name, self.scope_prefix, self.pd_pool_key, self.reservation_ip)
+        # Within one parent, option code is unique (the parent is a single family),
+        # so we don't need to filter by option space here.
+        return DHCPOption.objects.get(option_definition__code=self.code, **parent)
 
     def update(self, attrs: dict[str, Any]):
         if "value" in attrs:
             self._resolve().amend(value=attrs["value"])
+        return super().update(attrs)
+
+    def delete(self):
+        self._resolve().delete()
+        super().delete()
+        return self
+
+
+class NautobotDhcpPrefixDelegationPool(DhcpPrefixDelegationPool):
+    @classmethod
+    def create(cls, adapter, ids: dict[str, Any], attrs: dict[str, Any]):
+        from nautobot_dhcp_models.models import DHCPPrefixDelegationPool
+
+        DHCPPrefixDelegationPool.objects.create(
+            scope=_resolve_scope(ids["server_name"], ids["prefix"]),
+            prefix=ids["pd_prefix"],
+            prefix_length=ids["prefix_length"],
+            delegated_length=ids["delegated_length"],
+            excluded_prefix=attrs.get("excluded_prefix") or None,
+            excluded_prefix_length=attrs.get("excluded_prefix_length"),
+            description=attrs.get("description", ""),
+        )
+        return super().create(adapter, ids, attrs)
+
+    def _resolve(self):
+        from nautobot_dhcp_models.models import DHCPPrefixDelegationPool
+
+        return DHCPPrefixDelegationPool.objects.get(
+            scope=_resolve_scope(self.server_name, self.prefix),
+            prefix=self.pd_prefix,
+            prefix_length=self.prefix_length,
+            delegated_length=self.delegated_length,
+        )
+
+    def update(self, attrs: dict[str, Any]):
+        drift = {k: v for k, v in attrs.items() if k in ("excluded_prefix", "excluded_prefix_length", "description")}
+        if "excluded_prefix" in drift:
+            drift["excluded_prefix"] = drift["excluded_prefix"] or None
+        if drift:
+            self._resolve().amend(**drift)
+        return super().update(attrs)
+
+    def delete(self):
+        self._resolve().delete()
+        super().delete()
+        return self
+
+
+class NautobotDhcpDelegatedPrefixReservation(DhcpDelegatedPrefixReservation):
+    @classmethod
+    def create(cls, adapter, ids: dict[str, Any], attrs: dict[str, Any]):
+        from nautobot_dhcp_models.models import DHCPDelegatedPrefixReservation
+
+        DHCPDelegatedPrefixReservation.objects.create(
+            scope=_resolve_scope(ids["server_name"], ids["prefix"]),
+            delegated_prefix=ids["delegated_prefix"],
+            delegated_prefix_length=ids["delegated_prefix_length"],
+            identifier_type=attrs.get("identifier_type", "duid"),
+            duid=attrs.get("duid", ""),
+            mac_address=attrs.get("mac_address", ""),
+            hostname=attrs.get("hostname", ""),
+            excluded_prefix=attrs.get("excluded_prefix") or None,
+            excluded_prefix_length=attrs.get("excluded_prefix_length"),
+            description=attrs.get("description", ""),
+        )
+        return super().create(adapter, ids, attrs)
+
+    def _resolve(self):
+        from nautobot_dhcp_models.models import DHCPDelegatedPrefixReservation
+
+        return DHCPDelegatedPrefixReservation.objects.get(
+            scope=_resolve_scope(self.server_name, self.prefix),
+            delegated_prefix=self.delegated_prefix,
+            delegated_prefix_length=self.delegated_prefix_length,
+        )
+
+    def update(self, attrs: dict[str, Any]):
+        fields = ("identifier_type", "duid", "mac_address", "hostname",
+                  "excluded_prefix", "excluded_prefix_length", "description")
+        drift = {k: v for k, v in attrs.items() if k in fields}
+        if "excluded_prefix" in drift:
+            drift["excluded_prefix"] = drift["excluded_prefix"] or None
+        if drift:
+            self._resolve().amend(**drift)
         return super().update(attrs)
 
     def delete(self):
