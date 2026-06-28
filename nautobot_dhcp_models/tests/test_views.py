@@ -18,6 +18,8 @@ ALL_MODELS = [
     "dhcppool",
     "dhcpexclusion",
     "dhcpreservation",
+    "dhcpprefixdelegationpool",
+    "dhcpdelegatedprefixreservation",
     "dhcpclientclass",
     "dhcpoption",
     "dhcplease",
@@ -55,7 +57,14 @@ class UISmokeTests(TestCase):
 
     def test_api_list_endpoints_render(self):
         # Router basenames are the lowercased model class names.
-        for basename in ["dhcpserver", "dhcpscope", "dhcplease", "dhcpoption"]:
+        for basename in [
+            "dhcpserver",
+            "dhcpscope",
+            "dhcplease",
+            "dhcpoption",
+            "dhcpprefixdelegationpool",
+            "dhcpdelegatedprefixreservation",
+        ]:
             url = reverse(f"plugins-api:nautobot_dhcp_models-api:{basename}-list")
             with self.subTest(api=url):
                 self.assertEqual(self.client.get(url).status_code, 200)

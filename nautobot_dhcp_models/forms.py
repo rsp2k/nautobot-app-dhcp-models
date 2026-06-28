@@ -389,6 +389,112 @@ class DHCPReservationFilterForm(NautobotFilterForm):
 
 
 # ---------------------------------------------------------------------------
+# DHCPPrefixDelegationPool
+# ---------------------------------------------------------------------------
+
+
+class DHCPPrefixDelegationPoolForm(NautobotModelForm):
+    """DHCPPrefixDelegationPool creation/edit form."""
+
+    class Meta:
+        """Meta attributes."""
+
+        model = models.DHCPPrefixDelegationPool
+        fields = "__all__"
+        exclude = BITEMPORAL_FORM_EXCLUDE
+
+
+class DHCPPrefixDelegationPoolBulkEditForm(TagsBulkEditFormMixin, NautobotBulkEditForm):
+    """DHCPPrefixDelegationPool bulk edit form."""
+
+    pk = forms.ModelMultipleChoiceField(
+        queryset=models.DHCPPrefixDelegationPool.objects.all(), widget=forms.MultipleHiddenInput
+    )
+    description = forms.CharField(required=False)
+
+    class Meta:
+        """Meta attributes."""
+
+        nullable_fields = [
+            "description",
+        ]
+
+
+class DHCPPrefixDelegationPoolFilterForm(NautobotFilterForm):
+    """Filter form to filter searches."""
+
+    q = forms.CharField(
+        required=False,
+        label="Search",
+        help_text="Search within Description.",
+    )
+    scope = DynamicModelChoiceField(
+        queryset=models.DHCPScope.objects.all(),
+        required=False,
+        label="Scope",
+    )
+    model = models.DHCPPrefixDelegationPool
+    fields = [
+        "q",
+        "scope",
+    ]
+
+
+# ---------------------------------------------------------------------------
+# DHCPDelegatedPrefixReservation
+# ---------------------------------------------------------------------------
+
+
+class DHCPDelegatedPrefixReservationForm(NautobotModelForm):
+    """DHCPDelegatedPrefixReservation creation/edit form."""
+
+    class Meta:
+        """Meta attributes."""
+
+        model = models.DHCPDelegatedPrefixReservation
+        fields = "__all__"
+        exclude = BITEMPORAL_FORM_EXCLUDE
+
+
+class DHCPDelegatedPrefixReservationBulkEditForm(TagsBulkEditFormMixin, NautobotBulkEditForm):
+    """DHCPDelegatedPrefixReservation bulk edit form."""
+
+    pk = forms.ModelMultipleChoiceField(
+        queryset=models.DHCPDelegatedPrefixReservation.objects.all(), widget=forms.MultipleHiddenInput
+    )
+    description = forms.CharField(required=False)
+
+    class Meta:
+        """Meta attributes."""
+
+        nullable_fields = [
+            "description",
+        ]
+
+
+class DHCPDelegatedPrefixReservationFilterForm(NautobotFilterForm):
+    """Filter form to filter searches."""
+
+    q = forms.CharField(
+        required=False,
+        label="Search",
+        help_text="Search within Hostname, DUID, and Description.",
+    )
+    scope = DynamicModelChoiceField(
+        queryset=models.DHCPScope.objects.all(),
+        required=False,
+        label="Scope",
+    )
+    hostname = forms.CharField(required=False, label="Hostname")
+    model = models.DHCPDelegatedPrefixReservation
+    fields = [
+        "q",
+        "scope",
+        "hostname",
+    ]
+
+
+# ---------------------------------------------------------------------------
 # DHCPClientClass
 # ---------------------------------------------------------------------------
 

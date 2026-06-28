@@ -4,11 +4,13 @@ from nautobot.apps import views
 
 from nautobot_dhcp_models.api.serializers import (
     DHCPClientClassSerializer,
+    DHCPDelegatedPrefixReservationSerializer,
     DHCPExclusionSerializer,
     DHCPLeaseSerializer,
     DHCPOptionDefinitionSerializer,
     DHCPOptionSerializer,
     DHCPPoolSerializer,
+    DHCPPrefixDelegationPoolSerializer,
     DHCPReservationSerializer,
     DHCPScopeSerializer,
     DHCPServerSerializer,
@@ -16,11 +18,13 @@ from nautobot_dhcp_models.api.serializers import (
 )
 from nautobot_dhcp_models.filters import (
     DHCPClientClassFilterSet,
+    DHCPDelegatedPrefixReservationFilterSet,
     DHCPExclusionFilterSet,
     DHCPLeaseFilterSet,
     DHCPOptionDefinitionFilterSet,
     DHCPOptionFilterSet,
     DHCPPoolFilterSet,
+    DHCPPrefixDelegationPoolFilterSet,
     DHCPReservationFilterSet,
     DHCPScopeFilterSet,
     DHCPServerFilterSet,
@@ -30,6 +34,9 @@ from nautobot_dhcp_models.forms import (
     DHCPClientClassBulkEditForm,
     DHCPClientClassFilterForm,
     DHCPClientClassForm,
+    DHCPDelegatedPrefixReservationBulkEditForm,
+    DHCPDelegatedPrefixReservationFilterForm,
+    DHCPDelegatedPrefixReservationForm,
     DHCPExclusionBulkEditForm,
     DHCPExclusionFilterForm,
     DHCPExclusionForm,
@@ -45,6 +52,9 @@ from nautobot_dhcp_models.forms import (
     DHCPPoolBulkEditForm,
     DHCPPoolFilterForm,
     DHCPPoolForm,
+    DHCPPrefixDelegationPoolBulkEditForm,
+    DHCPPrefixDelegationPoolFilterForm,
+    DHCPPrefixDelegationPoolForm,
     DHCPReservationBulkEditForm,
     DHCPReservationFilterForm,
     DHCPReservationForm,
@@ -60,11 +70,13 @@ from nautobot_dhcp_models.forms import (
 )
 from nautobot_dhcp_models.models import (
     DHCPClientClass,
+    DHCPDelegatedPrefixReservation,
     DHCPExclusion,
     DHCPLease,
     DHCPOption,
     DHCPOptionDefinition,
     DHCPPool,
+    DHCPPrefixDelegationPool,
     DHCPReservation,
     DHCPScope,
     DHCPServer,
@@ -72,11 +84,13 @@ from nautobot_dhcp_models.models import (
 )
 from nautobot_dhcp_models.tables import (
     DHCPClientClassTable,
+    DHCPDelegatedPrefixReservationTable,
     DHCPExclusionTable,
     DHCPLeaseTable,
     DHCPOptionDefinitionTable,
     DHCPOptionTable,
     DHCPPoolTable,
+    DHCPPrefixDelegationPoolTable,
     DHCPReservationTable,
     DHCPScopeTable,
     DHCPServerTable,
@@ -175,6 +189,32 @@ class DHCPReservationUIViewSet(views.NautobotUIViewSet):
     table_class = DHCPReservationTable
 
 
+class DHCPPrefixDelegationPoolUIViewSet(views.NautobotUIViewSet):
+    """DHCPPrefixDelegationPool UI ViewSet."""
+
+    form_class = DHCPPrefixDelegationPoolForm
+    bulk_update_form_class = DHCPPrefixDelegationPoolBulkEditForm
+    filterset_class = DHCPPrefixDelegationPoolFilterSet
+    filterset_form_class = DHCPPrefixDelegationPoolFilterForm
+    serializer_class = DHCPPrefixDelegationPoolSerializer
+    lookup_field = "pk"
+    queryset = DHCPPrefixDelegationPool.objects.all()
+    table_class = DHCPPrefixDelegationPoolTable
+
+
+class DHCPDelegatedPrefixReservationUIViewSet(views.NautobotUIViewSet):
+    """DHCPDelegatedPrefixReservation UI ViewSet."""
+
+    form_class = DHCPDelegatedPrefixReservationForm
+    bulk_update_form_class = DHCPDelegatedPrefixReservationBulkEditForm
+    filterset_class = DHCPDelegatedPrefixReservationFilterSet
+    filterset_form_class = DHCPDelegatedPrefixReservationFilterForm
+    serializer_class = DHCPDelegatedPrefixReservationSerializer
+    lookup_field = "pk"
+    queryset = DHCPDelegatedPrefixReservation.objects.all()
+    table_class = DHCPDelegatedPrefixReservationTable
+
+
 class DHCPClientClassUIViewSet(views.NautobotUIViewSet):
     """DHCPClientClass UI ViewSet."""
 
@@ -241,6 +281,8 @@ def _register_history_models():
             "dhcp-pool": m.DHCPPool,
             "dhcp-exclusion": m.DHCPExclusion,
             "dhcp-reservation": m.DHCPReservation,
+            "dhcp-prefix-delegation-pool": m.DHCPPrefixDelegationPool,
+            "dhcp-delegated-prefix-reservation": m.DHCPDelegatedPrefixReservation,
             "dhcp-client-class": m.DHCPClientClass,
             "dhcp-option": m.DHCPOption,
             "dhcp-lease": m.DHCPLease,

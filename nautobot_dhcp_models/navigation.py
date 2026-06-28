@@ -68,6 +68,24 @@ menu_items = (
                 ),
             ),
             NavMenuGroup(
+                name="Prefix Delegation",
+                weight=350,
+                items=(
+                    NavMenuItem(
+                        link="plugins:nautobot_dhcp_models:dhcpprefixdelegationpool_list",
+                        name="PD Pools",
+                        weight=100,
+                        permissions=["nautobot_dhcp_models.view_dhcpprefixdelegationpool"],
+                    ),
+                    NavMenuItem(
+                        link="plugins:nautobot_dhcp_models:dhcpdelegatedprefixreservation_list",
+                        name="Delegated Prefix Reservations",
+                        weight=200,
+                        permissions=["nautobot_dhcp_models.view_dhcpdelegatedprefixreservation"],
+                    ),
+                ),
+            ),
+            NavMenuGroup(
                 name="Options",
                 weight=400,
                 items=(

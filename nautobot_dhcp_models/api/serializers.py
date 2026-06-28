@@ -145,6 +145,34 @@ class DHCPReservationSerializer(BitemporalSerializerMixin):
         fields = "__all__"
 
 
+class DHCPPrefixDelegationPoolSerializer(BitemporalSerializerMixin):
+    """DHCPPrefixDelegationPool Serializer."""
+
+    url = serializers.HyperlinkedIdentityField(
+        view_name="plugins-api:nautobot_dhcp_models-api:dhcpprefixdelegationpool-detail"
+    )
+
+    class Meta:
+        """Meta attributes."""
+
+        model = models.DHCPPrefixDelegationPool
+        fields = "__all__"
+
+
+class DHCPDelegatedPrefixReservationSerializer(BitemporalSerializerMixin):
+    """DHCPDelegatedPrefixReservation Serializer."""
+
+    url = serializers.HyperlinkedIdentityField(
+        view_name="plugins-api:nautobot_dhcp_models-api:dhcpdelegatedprefixreservation-detail"
+    )
+
+    class Meta:
+        """Meta attributes."""
+
+        model = models.DHCPDelegatedPrefixReservation
+        fields = "__all__"
+
+
 class DHCPClientClassSerializer(BitemporalSerializerMixin):
     """DHCPClientClass Serializer."""
 

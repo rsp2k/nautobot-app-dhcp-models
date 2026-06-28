@@ -9,11 +9,13 @@ from rest_framework.response import Response
 
 from nautobot_dhcp_models.api.serializers import (
     DHCPClientClassSerializer,
+    DHCPDelegatedPrefixReservationSerializer,
     DHCPExclusionSerializer,
     DHCPLeaseSerializer,
     DHCPOptionDefinitionSerializer,
     DHCPOptionSerializer,
     DHCPPoolSerializer,
+    DHCPPrefixDelegationPoolSerializer,
     DHCPReservationSerializer,
     DHCPScopeSerializer,
     DHCPServerSerializer,
@@ -22,11 +24,13 @@ from nautobot_dhcp_models.api.serializers import (
 from nautobot_dhcp_models.bitemporal import BITEMPORAL_ENABLED
 from nautobot_dhcp_models.filters import (
     DHCPClientClassFilterSet,
+    DHCPDelegatedPrefixReservationFilterSet,
     DHCPExclusionFilterSet,
     DHCPLeaseFilterSet,
     DHCPOptionDefinitionFilterSet,
     DHCPOptionFilterSet,
     DHCPPoolFilterSet,
+    DHCPPrefixDelegationPoolFilterSet,
     DHCPReservationFilterSet,
     DHCPScopeFilterSet,
     DHCPServerFilterSet,
@@ -34,11 +38,13 @@ from nautobot_dhcp_models.filters import (
 )
 from nautobot_dhcp_models.models import (
     DHCPClientClass,
+    DHCPDelegatedPrefixReservation,
     DHCPExclusion,
     DHCPLease,
     DHCPOption,
     DHCPOptionDefinition,
     DHCPPool,
+    DHCPPrefixDelegationPool,
     DHCPReservation,
     DHCPScope,
     DHCPServer,
@@ -158,6 +164,24 @@ class DHCPReservationViewSet(BitemporalAPIMixin, NautobotModelViewSet):
     queryset = DHCPReservation.objects.all()
     serializer_class = DHCPReservationSerializer
     filterset_class = DHCPReservationFilterSet
+    lookup_field = "pk"
+
+
+class DHCPPrefixDelegationPoolViewSet(BitemporalAPIMixin, NautobotModelViewSet):
+    """DHCPPrefixDelegationPool API ViewSet."""
+
+    queryset = DHCPPrefixDelegationPool.objects.all()
+    serializer_class = DHCPPrefixDelegationPoolSerializer
+    filterset_class = DHCPPrefixDelegationPoolFilterSet
+    lookup_field = "pk"
+
+
+class DHCPDelegatedPrefixReservationViewSet(BitemporalAPIMixin, NautobotModelViewSet):
+    """DHCPDelegatedPrefixReservation API ViewSet."""
+
+    queryset = DHCPDelegatedPrefixReservation.objects.all()
+    serializer_class = DHCPDelegatedPrefixReservationSerializer
+    filterset_class = DHCPDelegatedPrefixReservationFilterSet
     lookup_field = "pk"
 
 

@@ -182,6 +182,45 @@ class DHCPReservationFilterSet(BitemporalFilterSetMixin, NautobotFilterSet):
         exclude = BITEMPORAL_FILTERSET_EXCLUDE
 
 
+class DHCPPrefixDelegationPoolFilterSet(BitemporalFilterSetMixin, NautobotFilterSet):
+    """Filter for DHCPPrefixDelegationPool."""
+
+    q = SearchFilter(
+        filter_predicates={
+            "description": "icontains",
+            "scope__server__name": "icontains",
+        }
+    )
+
+    class Meta:
+        """Meta attributes for filter."""
+
+        model = models.DHCPPrefixDelegationPool
+        # prefix / excluded_prefix are VarbinaryIPField (BinaryField), which
+        # django-filter cannot autogenerate a filter for -- exclude them.
+        fields = "__all__"
+        exclude = BITEMPORAL_FILTERSET_EXCLUDE + ("prefix", "excluded_prefix")
+
+
+class DHCPDelegatedPrefixReservationFilterSet(BitemporalFilterSetMixin, NautobotFilterSet):
+    """Filter for DHCPDelegatedPrefixReservation."""
+
+    q = SearchFilter(
+        filter_predicates={
+            "hostname": "icontains",
+            "duid": "icontains",
+            "description": "icontains",
+        }
+    )
+
+    class Meta:
+        """Meta attributes for filter."""
+
+        model = models.DHCPDelegatedPrefixReservation
+        fields = "__all__"
+        exclude = BITEMPORAL_FILTERSET_EXCLUDE + ("delegated_prefix", "excluded_prefix")
+
+
 class DHCPClientClassFilterSet(BitemporalFilterSetMixin, NautobotFilterSet):
     """Filter for DHCPClientClass."""
 

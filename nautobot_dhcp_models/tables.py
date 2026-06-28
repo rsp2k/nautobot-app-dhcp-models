@@ -248,6 +248,81 @@ class DHCPReservationTable(BaseTable):
         )
 
 
+class DHCPPrefixDelegationPoolTable(BaseTable):
+    """Table for DHCPPrefixDelegationPool list view."""
+
+    pk = ToggleColumn()
+    pd_pool = tables.Column(accessor="prefix", verbose_name="PD Pool", linkify=True)
+    scope = tables.Column(linkify=True)
+    client_class = tables.Column(linkify=True)
+    actions = ButtonsColumn(
+        models.DHCPPrefixDelegationPool,
+        buttons=("changelog", "edit", "delete"),
+    )
+
+    class Meta(BaseTable.Meta):
+        """Meta attributes."""
+
+        model = models.DHCPPrefixDelegationPool
+        fields = (
+            "pk",
+            "pd_pool",
+            "scope",
+            "prefix",
+            "prefix_length",
+            "delegated_length",
+            "excluded_prefix",
+            "client_class",
+            "actions",
+        )
+        default_columns = (
+            "pk",
+            "pd_pool",
+            "scope",
+            "prefix_length",
+            "delegated_length",
+            "client_class",
+            "actions",
+        )
+
+
+class DHCPDelegatedPrefixReservationTable(BaseTable):
+    """Table for DHCPDelegatedPrefixReservation list view."""
+
+    pk = ToggleColumn()
+    reservation = tables.Column(accessor="delegated_prefix", verbose_name="Reservation", linkify=True)
+    scope = tables.Column(linkify=True)
+    actions = ButtonsColumn(
+        models.DHCPDelegatedPrefixReservation,
+        buttons=("changelog", "edit", "delete"),
+    )
+
+    class Meta(BaseTable.Meta):
+        """Meta attributes."""
+
+        model = models.DHCPDelegatedPrefixReservation
+        fields = (
+            "pk",
+            "reservation",
+            "scope",
+            "delegated_prefix",
+            "delegated_prefix_length",
+            "identifier_type",
+            "duid",
+            "hostname",
+            "actions",
+        )
+        default_columns = (
+            "pk",
+            "reservation",
+            "scope",
+            "delegated_prefix_length",
+            "duid",
+            "hostname",
+            "actions",
+        )
+
+
 class DHCPClientClassTable(BaseTable):
     """Table for DHCPClientClass list view."""
 
