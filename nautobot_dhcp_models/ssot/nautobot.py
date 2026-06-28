@@ -138,6 +138,23 @@ def _lease_window(expires_iso: str):
     return DateTimeTZRange(lower=now, upper=upper, bounds="[)")
 
 
+def _widen_lease_window(existing, expires_iso: str):
+    """Extend an existing lease window's upper bound, preserving its lower bound.
+
+    Used for an in-place renewal of the same binding (same holder): the lease
+    started when we first observed it, and a renewal only pushes the expiry out.
+    Falls back to ``now`` for the lower bound if there is no usable existing one.
+    """
+    from django.utils import timezone
+    from psycopg2.extras import DateTimeTZRange
+
+    now = timezone.now()
+    expires = _parse_dt(expires_iso)
+    upper = expires if (expires and expires > now) else None
+    lower = existing.lower if (existing is not None and existing.lower is not None) else now
+    return DateTimeTZRange(lower=lower, upper=upper, bounds="[)")
+
+
 def _option_definition(code: int, name: str, data_type: str, space: str = "dhcp4"):
     from nautobot_dhcp_models.models import DHCPOptionDefinition
 
@@ -297,6 +314,7 @@ class NautobotDhcpReservation(DhcpReservation):
             ip_address=_get_or_create_ipaddress(ids["ip_address"]),
             identifier_type=attrs.get("identifier_type", "hw-address"),
             mac_address=attrs.get("mac_address", ""),
+            client_id=attrs.get("client_id", ""),
             duid=attrs.get("duid", ""),
             hostname=attrs.get("hostname", ""),
             reservation_type=attrs.get("reservation_type", "dhcp"),
@@ -316,7 +334,7 @@ class NautobotDhcpReservation(DhcpReservation):
         drift = {
             k: v
             for k, v in attrs.items()
-            if k in ("identifier_type", "mac_address", "duid", "hostname", "reservation_type", "description")
+            if k in ("identifier_type", "mac_address", "client_id", "duid", "hostname", "reservation_type", "description")
         }
         if drift:
             self._resolve().amend(**drift)
@@ -376,7 +394,11 @@ class NautobotDhcpLease(DhcpLease):
                     setattr(lease, field, attrs[field])
             if "expires" in attrs:
                 lease.expires = _parse_dt(expires_iso)
-                lease.valid_during = _lease_window(expires_iso)
+                # Renewal of the same binding WIDENS the wire-time window: keep the
+                # original lower bound, extend only the upper. Re-deriving the whole
+                # window (lower=now) would truncate the occupancy history this table
+                # exists to preserve.
+                lease.valid_during = _widen_lease_window(lease.valid_during, expires_iso)
             lease.save()
         return super().update(attrs)
 

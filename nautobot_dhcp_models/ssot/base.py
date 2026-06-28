@@ -104,13 +104,14 @@ class DhcpReservation(DiffSyncModel):
 
     _modelname = "dhcpreservation"
     _identifiers = ("server_name", "prefix", "ip_address")
-    _attributes = ("identifier_type", "mac_address", "duid", "hostname", "reservation_type", "description")
+    _attributes = ("identifier_type", "mac_address", "client_id", "duid", "hostname", "reservation_type", "description")
 
     server_name: str
     prefix: str
     ip_address: str
     identifier_type: str = "hw-address"
     mac_address: str = ""
+    client_id: str = ""
     duid: str = ""
     hostname: str = ""
     reservation_type: str = "dhcp"
@@ -201,7 +202,13 @@ class DhcpOption(DiffSyncModel):
 
     _modelname = "dhcpoption"
     _identifiers = ("server_name", "scope_prefix", "pd_pool_key", "reservation_ip", "code")
-    _attributes = ("value", "option_name", "data_type", "space")
+    # data_type is intentionally NOT diffed: it's a catalog property of the shared
+    # DHCPOptionDefinition (keyed by space+code), not a per-value fact, and a Kea
+    # source can't know it (it always emits "string"). Diffing it would churn
+    # forever against an optdef another vendor seeded with a real type. Since
+    # DiffSync passes only _attributes to create(), the optdef get_or_create falls
+    # back to its "string" default for a brand-new code -- matching what Kea sends.
+    _attributes = ("value", "option_name", "space")
 
     server_name: str
     scope_prefix: str

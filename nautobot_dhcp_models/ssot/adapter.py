@@ -136,6 +136,7 @@ class NautobotAdapter(Adapter):
                     ip_address=str(res.ip_address.host),
                     identifier_type=res.identifier_type,
                     mac_address=res.mac_address,
+                    client_id=res.client_id,
                     duid=res.duid,
                     hostname=res.hostname,
                     reservation_type=res.reservation_type,

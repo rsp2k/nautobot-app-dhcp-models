@@ -203,17 +203,21 @@ def unapply_v6_bitemporal(apps, schema_editor):
     """Reverse: restore DHCPOption's pre-v6 indexes, tear down the two PD tables' bitemporality.
 
     Lossy in the same way as 0002's reverse: superseded belief rows on the new
-    tables are deleted so the plain UNIQUE can be restored. As with 0002, if a
-    ``DHCPOption`` FK-references a *superseded* PD-pool belief (i.e. a pd_pool that
-    was later amended), that option must be removed first -- the delete below
-    would otherwise hit the pd_pool FK. This is the documented cost of rolling
-    back a belief log; back up before reversing if history matters.
+    tables are deleted so the plain UNIQUE can be restored, AND every DHCPOption
+    attached to a pd_pool is deleted. The latter is mandatory: rolling back the
+    pd_pool feature drops the column those options hang off, and the pre-v6 option
+    index (no pd_pool in its COALESCE list) would collapse two current pd_pool
+    options onto an all-sentinel key and fail with a duplicate-key error. Back up
+    before reversing if that history matters.
     """
     if not schema_editor_is_postgres(schema_editor):
         return
     cursor = schema_editor.connection.cursor()
-    # pd_pool_id column still exists at this point (the base-layer AddField reverses
-    # after this SeparateDatabaseAndState block), so rebuild the 0002-era indexes.
+    # pd_pool_id column still exists here (the base-layer AddField reverses after
+    # this block). Delete pd_pool-attached options BEFORE rebuilding the pre-v6
+    # indexes, else current pd_pool options collide under the sentinel-collapsed key.
+    cursor.execute(f"DELETE FROM {APP_PREFIX}dhcpoption WHERE pd_pool_id IS NOT NULL;")
+    cursor.execute("SET CONSTRAINTS ALL IMMEDIATE;")
     _rebuild_option_indexes(cursor, _OPTION_EXPRS_PRE_V6)
     for short, drop_cols, _index_exprs in V6_BITEMPORAL_TABLES:
         table = APP_PREFIX + short

@@ -6,6 +6,43 @@ No Django imports -- usable from a vendor adapter's pure unit tests.
 from __future__ import annotations
 
 import datetime
+import ipaddress
+
+
+def canonical_ip(value: str) -> str:
+    """Canonicalize an IP address literal to the form the store round-trips to.
+
+    The bitemporal store keeps addresses in ``VarbinaryIPField`` / ``ipam`` models,
+    which re-render from packed bytes into the canonical form (lowercase,
+    zero-compressed IPv6, no leading zeros). A source adapter that emits a
+    non-canonical literal (``2001:DB8:0001::``) would then never match the
+    canonical value the target loads, making its DiffSync identity diff forever
+    (and, for identifier fields, re-create on every sync). Run every IP literal
+    through this at the source boundary. Unparseable input is returned unchanged
+    so a malformed value surfaces downstream rather than being silently dropped.
+    """
+    text = (value or "").strip()
+    if not text:
+        return ""
+    try:
+        return str(ipaddress.ip_address(text))
+    except ValueError:
+        return text
+
+
+def canonical_cidr(value: str) -> str:
+    """Canonicalize a CIDR prefix literal (``2001:DB8::/48`` -> ``2001:db8::/48``).
+
+    Same rationale as :func:`canonical_ip`, for prefix strings. ``strict=False``
+    tolerates host bits set. Unparseable input is returned unchanged.
+    """
+    text = (value or "").strip()
+    if not text:
+        return ""
+    try:
+        return str(ipaddress.ip_network(text, strict=False))
+    except ValueError:
+        return text
 
 
 def canonical_dt(value) -> str:

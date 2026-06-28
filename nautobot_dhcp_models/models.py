@@ -1,9 +1,20 @@
 """Models for Nautobot DHCP Models.
 
-A vendor-neutral store for legacy IPv4 DHCP configuration, linked to Nautobot's
-core IPAM/DCIM objects. Synced-fact models are bitemporal (see ``bitemporal.py``);
-infrastructure/catalog models (``DHCPServer``, ``DHCPOptionDefinition``) are not.
+A vendor-neutral store for legacy IPv4 and IPv6 DHCP configuration (incl. IA_PD
+prefix delegation), linked to Nautobot's core IPAM/DCIM objects. Synced-fact
+models are bitemporal (see ``bitemporal.py``); infrastructure/catalog models
+(``DHCPServer``, ``DHCPOptionDefinition``) are not.
+
+NOTE on the ``family`` discriminator: it is ``editable=False`` and derived, NOT
+user-set. DHCPScope/DHCPReservation derive it from their prefix/address; the
+child models (Pool/Exclusion/Lease) inherit it from their scope; the PD models
+hard-set IPv6. That derivation runs in ``clean()``/``save()`` -- so a caller that
+uses ``bulk_create`` (which bypasses both) MUST set ``family`` explicitly, or the
+rows land at the ``IPV4`` field default and silently mis-classify. The SSoT
+adapters write through ``objects.create()``/``save()``/``amend()`` and are safe.
 """
+
+import ipaddress
 
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator
@@ -45,6 +56,40 @@ V6_RESERVATION_IDENTIFIERS = (
 )
 # Prefix-length bounds: an IPv6 prefix is 0-128 bits.
 PREFIX_LENGTH_VALIDATORS = [MinValueValidator(0), MaxValueValidator(128)]
+
+
+def _ip_family(value):
+    """Return 4 or 6 for an IP literal/value, or None if empty/unparseable.
+
+    Used by clean() methods to confirm a raw (VarbinaryIP) address agrees with
+    its scope's family. Tolerant: an unparseable value returns None so the family
+    check is skipped rather than masking the real field-validation error.
+    """
+    if value in (None, ""):
+        return None
+    try:
+        return ipaddress.ip_address(str(value)).version
+    except ValueError:
+        return None
+
+
+def _validate_excluded_prefix(obj, base_length):
+    """Shared RFC 6603 excluded-prefix checks for the PD pool + PD reservation.
+
+    The pair must be set together (a length with no base, or vice versa, is
+    meaningless), and an excluded prefix only makes sense if it is *more specific*
+    than the delegation it is carved out of (its length must exceed ``base_length``).
+    """
+    has_prefix = bool(obj.excluded_prefix)
+    has_len = obj.excluded_prefix_length is not None
+    if has_prefix != has_len:
+        raise ValidationError(
+            {"excluded_prefix": "Set both excluded_prefix and excluded_prefix_length together, or neither."}
+        )
+    if has_len and base_length is not None and obj.excluded_prefix_length <= base_length:
+        raise ValidationError(
+            {"excluded_prefix_length": f"Excluded prefix must be more specific than the delegation (> {base_length})."}
+        )
 
 # Lease-time bounds (seconds): RFC 2131 uses a 32-bit unsigned field.
 LEASE_TIME_VALIDATORS = [MinValueValidator(1), MaxValueValidator(4294967295)]
@@ -458,10 +503,22 @@ class DHCPPool(BitemporalMixin, PrimaryModel):
     def __str__(self):
         return f"{self.start_address} - {self.end_address}"
 
+    def clean(self):
+        """Inherit family from the scope and confirm the addresses match it."""
+        super().clean()
+        if self.scope_id is None:
+            return
+        self.family = self.scope.family
+        for field in ("start_address", "end_address"):
+            fam = _ip_family(getattr(self, field))
+            if fam is not None and fam != self.scope.family:
+                raise ValidationError(
+                    {field: f"Address is IPv{fam} but the scope is IPv{self.scope.family}."}
+                )
+
     def save(self, *args, **kwargs):
-        """Inherit the family discriminator from the owning scope."""
-        if self.scope_id is not None:
-            self.family = self.scope.family
+        """Validate (incl. family inheritance) on direct ORM writes."""
+        self.clean()
         return super().save(*args, **kwargs)
 
 
@@ -487,10 +544,22 @@ class DHCPExclusion(BitemporalMixin, PrimaryModel):
     def __str__(self):
         return f"exclude {self.start_address} - {self.end_address}"
 
+    def clean(self):
+        """Inherit family from the scope and confirm the addresses match it."""
+        super().clean()
+        if self.scope_id is None:
+            return
+        self.family = self.scope.family
+        for field in ("start_address", "end_address"):
+            fam = _ip_family(getattr(self, field))
+            if fam is not None and fam != self.scope.family:
+                raise ValidationError(
+                    {field: f"Address is IPv{fam} but the scope is IPv{self.scope.family}."}
+                )
+
     def save(self, *args, **kwargs):
-        """Inherit the family discriminator from the owning scope."""
-        if self.scope_id is not None:
-            self.family = self.scope.family
+        """Validate (incl. family inheritance) on direct ORM writes."""
+        self.clean()
         return super().save(*args, **kwargs)
 
 
@@ -553,10 +622,27 @@ class DHCPReservation(BitemporalMixin, PrimaryModel):
         if self.ip_address_id is None:
             return
         self.family = self.ip_address.ip_version
-        if self.family == IPV6 and self.identifier_type not in V6_RESERVATION_IDENTIFIERS:
+        # The reserved address must live in the scope it's reserved within.
+        if self.scope_id is not None and self.scope.family != self.family:
             raise ValidationError(
-                {"identifier_type": "An IPv6 reservation must be keyed by duid, flex-id, or hw-address."}
+                {"ip_address": f"Address is IPv{self.family} but the scope is IPv{self.scope.family}."}
             )
+        if self.family == IPV6:
+            if self.identifier_type not in V6_RESERVATION_IDENTIFIERS:
+                raise ValidationError(
+                    {"identifier_type": "An IPv6 reservation must be keyed by duid, flex-id, or hw-address."}
+                )
+            # siaddr/sname/file are DHCPv4 BOOTP/PXE only (v6 uses option 59).
+            v4_only = {
+                "next_server": self.next_server,
+                "server_hostname": self.server_hostname,
+                "boot_file_name": self.boot_file_name,
+            }
+            offenders = [name for name, value in v4_only.items() if value]
+            if offenders:
+                raise ValidationError(
+                    {name: "Not applicable to an IPv6 reservation (DHCPv4 BOOTP/PXE field)." for name in offenders}
+                )
 
     def save(self, *args, **kwargs):
         """Ensure model validation runs on direct ORM writes."""
@@ -788,10 +874,26 @@ class DHCPLease(BitemporalMixin, PrimaryModel):
     def __str__(self):
         return f"{self.ip_address} ({self.lease_state})"
 
-    def save(self, *args, **kwargs):
-        """Inherit the family discriminator from the owning scope."""
+    def clean(self):
+        """Inherit family from the scope; sanity-check a prefix-delegation lease.
+
+        Deliberately cheap (no IP parsing): leases are the highest-volume table,
+        so this only compares already-set scalar fields.
+        """
+        super().clean()
         if self.scope_id is not None:
             self.family = self.scope.family
+        if self.lease_type == DHCPLeaseTypeChoices.PD:
+            if self.family != IPV6:
+                raise ValidationError({"lease_type": "A prefix-delegation (pd) lease must be IPv6."})
+            if self.prefix_length is None:
+                raise ValidationError(
+                    {"prefix_length": "A prefix-delegation (pd) lease requires the delegated prefix_length."}
+                )
+
+    def save(self, *args, **kwargs):
+        """Validate (incl. family inheritance) on direct ORM writes."""
+        self.clean()
         return super().save(*args, **kwargs)
 
 
@@ -859,13 +961,16 @@ class DHCPPrefixDelegationPool(BitemporalMixin, PrimaryModel):
         return f"{self.prefix}/{self.prefix_length} -> /{self.delegated_length}"
 
     def clean(self):
-        """Validate the delegated prefix is longer (more specific) than the delegating one."""
+        """Validate prefix lengths, the excluded prefix, and the owning scope's family."""
         super().clean()
+        if self.scope_id is not None and self.scope.family != IPV6:
+            raise ValidationError({"scope": "Prefix delegation is IPv6-only; the scope must be an IPv6 scope."})
         if self.delegated_length is not None and self.prefix_length is not None:
             if self.delegated_length < self.prefix_length:
                 raise ValidationError(
                     {"delegated_length": "Delegated length must be >= the delegating prefix length."}
                 )
+        _validate_excluded_prefix(self, self.delegated_length)
 
     def save(self, *args, **kwargs):
         """Hard-set the v6 family and run validation on direct ORM writes."""
@@ -927,12 +1032,15 @@ class DHCPDelegatedPrefixReservation(BitemporalMixin, PrimaryModel):
         return f"{self.delegated_prefix}/{self.delegated_prefix_length} -> {self.duid or self.mac_address}"
 
     def clean(self):
-        """Require a v6-capable identifier type."""
+        """Require a v6-capable identifier, an IPv6 scope, and a sane excluded prefix."""
         super().clean()
         if self.identifier_type not in V6_RESERVATION_IDENTIFIERS:
             raise ValidationError(
                 {"identifier_type": "A delegated-prefix reservation must be keyed by duid, flex-id, or hw-address."}
             )
+        if self.scope_id is not None and self.scope.family != IPV6:
+            raise ValidationError({"scope": "Prefix delegation is IPv6-only; the scope must be an IPv6 scope."})
+        _validate_excluded_prefix(self, self.delegated_prefix_length)
 
     def save(self, *args, **kwargs):
         """Hard-set the v6 family and run validation on direct ORM writes."""
