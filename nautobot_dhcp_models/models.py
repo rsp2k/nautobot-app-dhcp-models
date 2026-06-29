@@ -412,12 +412,32 @@ class DHCPSharedNetwork(VendorContextMixin, BitemporalMixin, PrimaryModel):
         related_name="shared_networks",
     )
     # Settings Kea member subnets inherit (Microsoft superscopes have no inheritance).
+    # These mirror the per-scope operational fields so a Kea shared-network's own
+    # relay/interface/allocator/lifetime settings round-trip with parity; a member
+    # subnet that omits a key inherits the shared-network's value at runtime.
+    min_lease_time = models.PositiveIntegerField(null=True, blank=True, validators=LEASE_TIME_VALIDATORS)
     default_lease_time = models.PositiveIntegerField(null=True, blank=True, validators=LEASE_TIME_VALIDATORS)
     max_lease_time = models.PositiveIntegerField(null=True, blank=True, validators=LEASE_TIME_VALIDATORS)
     renew_timer = models.PositiveIntegerField(null=True, blank=True, help_text="T1 (seconds).")
     rebind_timer = models.PositiveIntegerField(null=True, blank=True, help_text="T2 (seconds).")
+    min_preferred_lifetime = models.PositiveIntegerField(null=True, blank=True, validators=LEASE_TIME_VALIDATORS)
+    preferred_lifetime = models.PositiveIntegerField(null=True, blank=True, validators=LEASE_TIME_VALIDATORS)
+    max_preferred_lifetime = models.PositiveIntegerField(null=True, blank=True, validators=LEASE_TIME_VALIDATORS)
     match_client_id = models.BooleanField(null=True, blank=True)
     authoritative = models.BooleanField(null=True, blank=True)
+    rapid_commit = models.BooleanField(null=True, blank=True, help_text="DHCPv6 rapid-commit for member subnets.")
+    # DHCPv6 subnet selection applied to the whole shared-network.
+    relay_addresses = models.JSONField(
+        blank=True,
+        default=list,
+        help_text="Kea 'relay' ip-addresses selecting this shared-network.",
+    )
+    interface = models.CharField(max_length=CHARFIELD_MAX_LENGTH, blank=True, help_text="Kea 'interface'.")
+    interface_id = models.CharField(max_length=CHARFIELD_MAX_LENGTH, blank=True, help_text="Kea 'interface-id'.")
+    allocator = models.CharField(max_length=16, choices=DHCPAllocatorChoices, blank=True)
+    pd_allocator = models.CharField(max_length=16, choices=DHCPAllocatorChoices, blank=True)
+    reservations_in_subnet = models.BooleanField(null=True, blank=True)
+    reservations_out_of_pool = models.BooleanField(null=True, blank=True)
     description = models.TextField(blank=True)
 
     require_client_classes = models.JSONField(

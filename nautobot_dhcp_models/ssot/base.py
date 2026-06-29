@@ -25,6 +25,70 @@ class DhcpServer(DiffSyncModel):
     extra: dict = {}
 
 
+class DhcpSharedNetwork(DiffSyncModel):
+    """A shared-network / superscope grouping subnets on one link, keyed by (server, name).
+
+    Synced before scopes (it appears earlier in ``top_level``) so a member scope's
+    ``shared_network`` reference resolves on create. The operational fields mirror
+    the per-scope ones for parity: a Kea shared-network can carry its own
+    relay/interface/allocator/lifetime settings that member subnets inherit.
+    Option-data on a shared-network rides the ``extra`` escape hatch (lossless)
+    rather than being promoted to first-class DhcpOption rows.
+    """
+
+    _modelname = "dhcpsharednetwork"
+    _identifiers = ("server_name", "name")
+    _attributes = (
+        "min_lease_time",
+        "default_lease_time",
+        "max_lease_time",
+        "renew_timer",
+        "rebind_timer",
+        "min_preferred_lifetime",
+        "preferred_lifetime",
+        "max_preferred_lifetime",
+        "match_client_id",
+        "authoritative",
+        "rapid_commit",
+        "relay_addresses",
+        "interface",
+        "interface_id",
+        "allocator",
+        "pd_allocator",
+        "reservations_in_subnet",
+        "reservations_out_of_pool",
+        "require_client_classes",
+        "description",
+        "user_context",
+        "extra",
+    )
+
+    server_name: str
+    name: str
+    min_lease_time: int | None = None
+    default_lease_time: int | None = None
+    max_lease_time: int | None = None
+    renew_timer: int | None = None
+    rebind_timer: int | None = None
+    min_preferred_lifetime: int | None = None
+    preferred_lifetime: int | None = None
+    max_preferred_lifetime: int | None = None
+    match_client_id: bool | None = None
+    authoritative: bool | None = None
+    rapid_commit: bool | None = None
+    relay_addresses: list[str] = []
+    interface: str = ""
+    interface_id: str = ""
+    allocator: str = ""
+    pd_allocator: str = ""
+    reservations_in_subnet: bool | None = None
+    reservations_out_of_pool: bool | None = None
+    require_client_classes: list[str] = []
+    description: str = ""
+    user_context: dict = {}
+    extra: dict = {}
+
+
 class DhcpScope(DiffSyncModel):
     """A scope/subnet, keyed by (server, prefix).
 
@@ -36,6 +100,7 @@ class DhcpScope(DiffSyncModel):
     _modelname = "dhcpscope"
     _identifiers = ("server_name", "prefix")
     _attributes = (
+        "shared_network",
         "name",
         "state",
         "min_lease_time",
@@ -60,6 +125,7 @@ class DhcpScope(DiffSyncModel):
 
     server_name: str
     prefix: str  # CIDR, e.g. "10.0.10.0/24"
+    shared_network: str = ""  # name of the owning DhcpSharedNetwork, "" if standalone
     name: str = ""
     state: str = "enabled"
     min_lease_time: int | None = None

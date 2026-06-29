@@ -28,6 +28,7 @@ from nautobot_dhcp_models.ssot.base import (
     DhcpReservation,
     DhcpScope,
     DhcpServer,
+    DhcpSharedNetwork,
 )
 
 # Scope attribute fields shared by create/update (keeps the two in lockstep).
@@ -50,6 +51,33 @@ _SCOPE_FIELDS = (
     "reservations_in_subnet",
     "reservations_out_of_pool",
     "require_client_classes",
+    "user_context",
+    "extra",
+)
+
+# Shared-network operational fields shared by create/update (all direct columns,
+# no FK resolution; the membership link lives on the scope side instead).
+_SHAREDNET_FIELDS = (
+    "min_lease_time",
+    "default_lease_time",
+    "max_lease_time",
+    "renew_timer",
+    "rebind_timer",
+    "min_preferred_lifetime",
+    "preferred_lifetime",
+    "max_preferred_lifetime",
+    "match_client_id",
+    "authoritative",
+    "rapid_commit",
+    "relay_addresses",
+    "interface",
+    "interface_id",
+    "allocator",
+    "pd_allocator",
+    "reservations_in_subnet",
+    "reservations_out_of_pool",
+    "require_client_classes",
+    "description",
     "user_context",
     "extra",
 )
@@ -136,6 +164,15 @@ def _resolve_scope(server_name: str, cidr: str):
     # resolve the Prefix object by its direct `prefix=` lookup, then filter by FK.
     prefix = Prefix.objects.get(prefix=cidr, namespace=_global_namespace())
     return DHCPScope.objects.get(server__name=server_name, prefix=prefix)
+
+
+def _resolve_shared_network(server_name: str, name: str):
+    """Resolve a shared-network by (server, name); None for the empty membership."""
+    if not name:
+        return None
+    from nautobot_dhcp_models.models import DHCPSharedNetwork
+
+    return DHCPSharedNetwork.objects.get(server__name=server_name, name=name)
 
 
 def _parse_dt(value: str):
@@ -226,6 +263,36 @@ class NautobotDhcpServer(DhcpServer):
         return self
 
 
+class NautobotDhcpSharedNetwork(DhcpSharedNetwork):
+    @classmethod
+    def create(cls, adapter, ids: dict[str, Any], attrs: dict[str, Any]):
+        from nautobot_dhcp_models.models import DHCPSharedNetwork
+
+        fields = {f: attrs[f] for f in _SHAREDNET_FIELDS if f in attrs}
+        DHCPSharedNetwork.objects.create(
+            server=_resolve_server(ids["server_name"]),
+            name=ids["name"],
+            **fields,
+        )
+        return super().create(adapter, ids, attrs)
+
+    def _resolve(self):
+        from nautobot_dhcp_models.models import DHCPSharedNetwork
+
+        return DHCPSharedNetwork.objects.get(server__name=self.server_name, name=self.name)
+
+    def update(self, attrs: dict[str, Any]):
+        drift = {k: v for k, v in attrs.items() if k in _SHAREDNET_FIELDS}
+        if drift:
+            self._resolve().amend(**drift)
+        return super().update(attrs)
+
+    def delete(self):
+        self._resolve().delete()
+        super().delete()
+        return self
+
+
 class NautobotDhcpScope(DhcpScope):
     @classmethod
     def create(cls, adapter, ids: dict[str, Any], attrs: dict[str, Any]):
@@ -235,6 +302,7 @@ class NautobotDhcpScope(DhcpScope):
         DHCPScope.objects.create(
             server=_resolve_server(ids["server_name"]),
             prefix=_get_or_create_prefix(ids["prefix"]),
+            shared_network=_resolve_shared_network(ids["server_name"], attrs.get("shared_network", "")),
             **fields,
         )
         return super().create(adapter, ids, attrs)
@@ -242,6 +310,8 @@ class NautobotDhcpScope(DhcpScope):
     def update(self, attrs: dict[str, Any]):
         scope = _resolve_scope(self.server_name, self.prefix)
         drift = {k: v for k, v in attrs.items() if k in _SCOPE_FIELDS}
+        if "shared_network" in attrs:
+            drift["shared_network"] = _resolve_shared_network(self.server_name, attrs["shared_network"])
         if drift:
             scope.amend(**drift)
         return super().update(attrs)

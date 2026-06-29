@@ -22,6 +22,7 @@ from nautobot_dhcp_models.ssot.nautobot import (
     NautobotDhcpReservation,
     NautobotDhcpScope,
     NautobotDhcpServer,
+    NautobotDhcpSharedNetwork,
 )
 
 
@@ -39,6 +40,7 @@ class NautobotAdapter(Adapter):
     """Load dhcp-models current beliefs for a single server."""
 
     dhcpserver = NautobotDhcpServer
+    dhcpsharednetwork = NautobotDhcpSharedNetwork
     dhcpscope = NautobotDhcpScope
     dhcppool = NautobotDhcpPool
     dhcpexclusion = NautobotDhcpExclusion
@@ -50,6 +52,7 @@ class NautobotAdapter(Adapter):
 
     top_level = (
         "dhcpserver",
+        "dhcpsharednetwork",
         "dhcpscope",
         "dhcppool",
         "dhcpexclusion",
@@ -78,6 +81,7 @@ class NautobotAdapter(Adapter):
             DHCPReservation,
             DHCPScope,
             DHCPServer,
+            DHCPSharedNetwork,
         )
 
         for server in DHCPServer.objects.filter(name=self.server_name):
@@ -91,11 +95,44 @@ class NautobotAdapter(Adapter):
                 )
             )
 
-        for scope in DHCPScope.objects.filter(server__name=self.server_name).select_related("prefix", "server"):
+        for sn in DHCPSharedNetwork.objects.filter(server__name=self.server_name).select_related("server"):
+            self.add(
+                self.dhcpsharednetwork(
+                    server_name=self.server_name,
+                    name=sn.name,
+                    min_lease_time=sn.min_lease_time,
+                    default_lease_time=sn.default_lease_time,
+                    max_lease_time=sn.max_lease_time,
+                    renew_timer=sn.renew_timer,
+                    rebind_timer=sn.rebind_timer,
+                    min_preferred_lifetime=sn.min_preferred_lifetime,
+                    preferred_lifetime=sn.preferred_lifetime,
+                    max_preferred_lifetime=sn.max_preferred_lifetime,
+                    match_client_id=sn.match_client_id,
+                    authoritative=sn.authoritative,
+                    rapid_commit=sn.rapid_commit,
+                    relay_addresses=list(sn.relay_addresses or []),
+                    interface=sn.interface,
+                    interface_id=sn.interface_id,
+                    allocator=sn.allocator,
+                    pd_allocator=sn.pd_allocator,
+                    reservations_in_subnet=sn.reservations_in_subnet,
+                    reservations_out_of_pool=sn.reservations_out_of_pool,
+                    require_client_classes=list(sn.require_client_classes or []),
+                    description=sn.description,
+                    user_context=sn.user_context,
+                    extra=sn.extra,
+                )
+            )
+
+        for scope in DHCPScope.objects.filter(server__name=self.server_name).select_related(
+            "prefix", "server", "shared_network"
+        ):
             self.add(
                 self.dhcpscope(
                     server_name=self.server_name,
                     prefix=str(scope.prefix.prefix),
+                    shared_network=scope.shared_network.name if scope.shared_network else "",
                     name=scope.name,
                     state=scope.state,
                     min_lease_time=scope.min_lease_time,
