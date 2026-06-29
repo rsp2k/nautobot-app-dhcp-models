@@ -1,6 +1,12 @@
 """DHCP Plugin Views."""
 
 from nautobot.apps import views
+from nautobot.apps.ui import (
+    ObjectDetailContent,
+    ObjectFieldsPanel,
+    ObjectsTablePanel,
+    SectionChoices,
+)
 
 from nautobot_dhcp_models.api.serializers import (
     DHCPClientClassSerializer,
@@ -97,6 +103,11 @@ from nautobot_dhcp_models.tables import (
     DHCPSharedNetworkTable,
 )
 
+# The bitemporal belief-window columns are internal plumbing and render as ugly
+# raw tstzrange strings; keep them off the detail field panels. The dedicated
+# per-object history page presents them (formatted) where they actually matter.
+_BITEMPORAL_EXCLUDE = ("valid_during", "recorded_during", "entry_id")
+
 
 class DHCPServerUIViewSet(views.NautobotUIViewSet):
     """DHCPServer UI ViewSet."""
@@ -109,6 +120,45 @@ class DHCPServerUIViewSet(views.NautobotUIViewSet):
     lookup_field = "pk"
     queryset = DHCPServer.objects.all()
     table_class = DHCPServerTable
+    object_detail_content = ObjectDetailContent(
+        panels=(
+            ObjectFieldsPanel(
+                section=SectionChoices.LEFT_HALF,
+                weight=100,
+                fields="__all__",
+                exclude_fields=_BITEMPORAL_EXCLUDE,
+                ignore_nonexistent_fields=True,
+            ),
+            ObjectsTablePanel(
+                section=SectionChoices.FULL_WIDTH,
+                weight=200,
+                table_title="Scopes",
+                table_class=DHCPScopeTable,
+                table_filter="server",
+            ),
+            ObjectsTablePanel(
+                section=SectionChoices.FULL_WIDTH,
+                weight=300,
+                table_title="Shared Networks",
+                table_class=DHCPSharedNetworkTable,
+                table_filter="server",
+            ),
+            ObjectsTablePanel(
+                section=SectionChoices.FULL_WIDTH,
+                weight=400,
+                table_title="Client Classes",
+                table_class=DHCPClientClassTable,
+                table_filter="server",
+            ),
+            ObjectsTablePanel(
+                section=SectionChoices.FULL_WIDTH,
+                weight=500,
+                table_title="Server-level Options",
+                table_class=DHCPOptionTable,
+                table_filter="server",
+            ),
+        ),
+    )
 
 
 class DHCPOptionDefinitionUIViewSet(views.NautobotUIViewSet):
@@ -122,6 +172,24 @@ class DHCPOptionDefinitionUIViewSet(views.NautobotUIViewSet):
     lookup_field = "pk"
     queryset = DHCPOptionDefinition.objects.all()
     table_class = DHCPOptionDefinitionTable
+    object_detail_content = ObjectDetailContent(
+        panels=(
+            ObjectFieldsPanel(
+                section=SectionChoices.LEFT_HALF,
+                weight=100,
+                fields="__all__",
+                exclude_fields=_BITEMPORAL_EXCLUDE,
+                ignore_nonexistent_fields=True,
+            ),
+            ObjectsTablePanel(
+                section=SectionChoices.FULL_WIDTH,
+                weight=200,
+                table_title="Values Using This Option",
+                table_class=DHCPOptionTable,
+                table_filter="option_definition",
+            ),
+        ),
+    )
 
 
 class DHCPSharedNetworkUIViewSet(views.NautobotUIViewSet):
@@ -135,6 +203,31 @@ class DHCPSharedNetworkUIViewSet(views.NautobotUIViewSet):
     lookup_field = "pk"
     queryset = DHCPSharedNetwork.objects.all()
     table_class = DHCPSharedNetworkTable
+    object_detail_content = ObjectDetailContent(
+        panels=(
+            ObjectFieldsPanel(
+                section=SectionChoices.LEFT_HALF,
+                weight=100,
+                fields="__all__",
+                exclude_fields=_BITEMPORAL_EXCLUDE,
+                ignore_nonexistent_fields=True,
+            ),
+            ObjectsTablePanel(
+                section=SectionChoices.FULL_WIDTH,
+                weight=200,
+                table_title="Member Scopes",
+                table_class=DHCPScopeTable,
+                table_filter="shared_network",
+            ),
+            ObjectsTablePanel(
+                section=SectionChoices.FULL_WIDTH,
+                weight=300,
+                table_title="Options",
+                table_class=DHCPOptionTable,
+                table_filter="shared_network",
+            ),
+        ),
+    )
 
 
 class DHCPScopeUIViewSet(views.NautobotUIViewSet):
@@ -148,6 +241,66 @@ class DHCPScopeUIViewSet(views.NautobotUIViewSet):
     lookup_field = "pk"
     queryset = DHCPScope.objects.all()
     table_class = DHCPScopeTable
+    object_detail_content = ObjectDetailContent(
+        panels=(
+            ObjectFieldsPanel(
+                section=SectionChoices.LEFT_HALF,
+                weight=100,
+                fields="__all__",
+                exclude_fields=_BITEMPORAL_EXCLUDE,
+                ignore_nonexistent_fields=True,
+            ),
+            ObjectsTablePanel(
+                section=SectionChoices.FULL_WIDTH,
+                weight=200,
+                table_title="Pools",
+                table_class=DHCPPoolTable,
+                table_filter="scope",
+            ),
+            ObjectsTablePanel(
+                section=SectionChoices.FULL_WIDTH,
+                weight=300,
+                table_title="Exclusions",
+                table_class=DHCPExclusionTable,
+                table_filter="scope",
+            ),
+            ObjectsTablePanel(
+                section=SectionChoices.FULL_WIDTH,
+                weight=400,
+                table_title="Reservations",
+                table_class=DHCPReservationTable,
+                table_filter="scope",
+            ),
+            ObjectsTablePanel(
+                section=SectionChoices.FULL_WIDTH,
+                weight=500,
+                table_title="Prefix Delegation Pools",
+                table_class=DHCPPrefixDelegationPoolTable,
+                table_filter="scope",
+            ),
+            ObjectsTablePanel(
+                section=SectionChoices.FULL_WIDTH,
+                weight=600,
+                table_title="Delegated Prefix Reservations",
+                table_class=DHCPDelegatedPrefixReservationTable,
+                table_filter="scope",
+            ),
+            ObjectsTablePanel(
+                section=SectionChoices.FULL_WIDTH,
+                weight=700,
+                table_title="Options",
+                table_class=DHCPOptionTable,
+                table_filter="scope",
+            ),
+            ObjectsTablePanel(
+                section=SectionChoices.FULL_WIDTH,
+                weight=800,
+                table_title="Leases",
+                table_class=DHCPLeaseTable,
+                table_filter="scope",
+            ),
+        ),
+    )
 
 
 class DHCPPoolUIViewSet(views.NautobotUIViewSet):
@@ -161,6 +314,31 @@ class DHCPPoolUIViewSet(views.NautobotUIViewSet):
     lookup_field = "pk"
     queryset = DHCPPool.objects.all()
     table_class = DHCPPoolTable
+    object_detail_content = ObjectDetailContent(
+        panels=(
+            ObjectFieldsPanel(
+                section=SectionChoices.LEFT_HALF,
+                weight=100,
+                fields="__all__",
+                exclude_fields=_BITEMPORAL_EXCLUDE,
+                ignore_nonexistent_fields=True,
+            ),
+            ObjectsTablePanel(
+                section=SectionChoices.FULL_WIDTH,
+                weight=200,
+                table_title="Options",
+                table_class=DHCPOptionTable,
+                table_filter="pool",
+            ),
+            ObjectsTablePanel(
+                section=SectionChoices.FULL_WIDTH,
+                weight=300,
+                table_title="Leases in this Pool",
+                table_class=DHCPLeaseTable,
+                table_filter="pool",
+            ),
+        ),
+    )
 
 
 class DHCPExclusionUIViewSet(views.NautobotUIViewSet):
@@ -174,6 +352,17 @@ class DHCPExclusionUIViewSet(views.NautobotUIViewSet):
     lookup_field = "pk"
     queryset = DHCPExclusion.objects.all()
     table_class = DHCPExclusionTable
+    object_detail_content = ObjectDetailContent(
+        panels=(
+            ObjectFieldsPanel(
+                section=SectionChoices.LEFT_HALF,
+                weight=100,
+                fields="__all__",
+                exclude_fields=_BITEMPORAL_EXCLUDE,
+                ignore_nonexistent_fields=True,
+            ),
+        ),
+    )
 
 
 class DHCPReservationUIViewSet(views.NautobotUIViewSet):
@@ -187,6 +376,24 @@ class DHCPReservationUIViewSet(views.NautobotUIViewSet):
     lookup_field = "pk"
     queryset = DHCPReservation.objects.all()
     table_class = DHCPReservationTable
+    object_detail_content = ObjectDetailContent(
+        panels=(
+            ObjectFieldsPanel(
+                section=SectionChoices.LEFT_HALF,
+                weight=100,
+                fields="__all__",
+                exclude_fields=_BITEMPORAL_EXCLUDE,
+                ignore_nonexistent_fields=True,
+            ),
+            ObjectsTablePanel(
+                section=SectionChoices.FULL_WIDTH,
+                weight=200,
+                table_title="Reservation-level Options",
+                table_class=DHCPOptionTable,
+                table_filter="reservation",
+            ),
+        ),
+    )
 
 
 class DHCPPrefixDelegationPoolUIViewSet(views.NautobotUIViewSet):
@@ -200,6 +407,24 @@ class DHCPPrefixDelegationPoolUIViewSet(views.NautobotUIViewSet):
     lookup_field = "pk"
     queryset = DHCPPrefixDelegationPool.objects.all()
     table_class = DHCPPrefixDelegationPoolTable
+    object_detail_content = ObjectDetailContent(
+        panels=(
+            ObjectFieldsPanel(
+                section=SectionChoices.LEFT_HALF,
+                weight=100,
+                fields="__all__",
+                exclude_fields=_BITEMPORAL_EXCLUDE,
+                ignore_nonexistent_fields=True,
+            ),
+            ObjectsTablePanel(
+                section=SectionChoices.FULL_WIDTH,
+                weight=200,
+                table_title="PD-pool Options",
+                table_class=DHCPOptionTable,
+                table_filter="pd_pool",
+            ),
+        ),
+    )
 
 
 class DHCPDelegatedPrefixReservationUIViewSet(views.NautobotUIViewSet):
@@ -213,6 +438,17 @@ class DHCPDelegatedPrefixReservationUIViewSet(views.NautobotUIViewSet):
     lookup_field = "pk"
     queryset = DHCPDelegatedPrefixReservation.objects.all()
     table_class = DHCPDelegatedPrefixReservationTable
+    object_detail_content = ObjectDetailContent(
+        panels=(
+            ObjectFieldsPanel(
+                section=SectionChoices.LEFT_HALF,
+                weight=100,
+                fields="__all__",
+                exclude_fields=_BITEMPORAL_EXCLUDE,
+                ignore_nonexistent_fields=True,
+            ),
+        ),
+    )
 
 
 class DHCPClientClassUIViewSet(views.NautobotUIViewSet):
@@ -226,6 +462,38 @@ class DHCPClientClassUIViewSet(views.NautobotUIViewSet):
     lookup_field = "pk"
     queryset = DHCPClientClass.objects.all()
     table_class = DHCPClientClassTable
+    object_detail_content = ObjectDetailContent(
+        panels=(
+            ObjectFieldsPanel(
+                section=SectionChoices.LEFT_HALF,
+                weight=100,
+                fields="__all__",
+                exclude_fields=_BITEMPORAL_EXCLUDE,
+                ignore_nonexistent_fields=True,
+            ),
+            ObjectsTablePanel(
+                section=SectionChoices.FULL_WIDTH,
+                weight=200,
+                table_title="Pools Restricted to this Class",
+                table_class=DHCPPoolTable,
+                table_filter="client_class",
+            ),
+            ObjectsTablePanel(
+                section=SectionChoices.FULL_WIDTH,
+                weight=300,
+                table_title="PD Pools Restricted to this Class",
+                table_class=DHCPPrefixDelegationPoolTable,
+                table_filter="client_class",
+            ),
+            ObjectsTablePanel(
+                section=SectionChoices.FULL_WIDTH,
+                weight=400,
+                table_title="Options",
+                table_class=DHCPOptionTable,
+                table_filter="client_class",
+            ),
+        ),
+    )
 
 
 class DHCPOptionUIViewSet(views.NautobotUIViewSet):
@@ -239,6 +507,17 @@ class DHCPOptionUIViewSet(views.NautobotUIViewSet):
     lookup_field = "pk"
     queryset = DHCPOption.objects.all()
     table_class = DHCPOptionTable
+    object_detail_content = ObjectDetailContent(
+        panels=(
+            ObjectFieldsPanel(
+                section=SectionChoices.LEFT_HALF,
+                weight=100,
+                fields="__all__",
+                exclude_fields=_BITEMPORAL_EXCLUDE,
+                ignore_nonexistent_fields=True,
+            ),
+        ),
+    )
 
 
 class DHCPLeaseUIViewSet(views.NautobotUIViewSet):
@@ -252,6 +531,17 @@ class DHCPLeaseUIViewSet(views.NautobotUIViewSet):
     lookup_field = "pk"
     queryset = DHCPLease.objects.all()
     table_class = DHCPLeaseTable
+    object_detail_content = ObjectDetailContent(
+        panels=(
+            ObjectFieldsPanel(
+                section=SectionChoices.LEFT_HALF,
+                weight=100,
+                fields="__all__",
+                exclude_fields=_BITEMPORAL_EXCLUDE,
+                ignore_nonexistent_fields=True,
+            ),
+        ),
+    )
 
 
 # ---------------------------------------------------------------- BitemporalHistoryView

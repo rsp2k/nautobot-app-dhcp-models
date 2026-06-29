@@ -54,6 +54,36 @@ carries valid-time and recording-time windows; see [Bitemporal Records](feature_
 | `DHCPOption` | An option value applied at any of seven levels | yes |
 | `DHCPLease` | Observed lease (audit, operational view, cutover pre-seed) | yes |
 
+### How the models relate
+
+```mermaid
+graph TD
+  PFX[ipam.Prefix]:::ext
+  IP[ipam.IPAddress]:::ext
+  SRV[DHCPServer] --> SCO[DHCPScope]
+  SRV --> SN[DHCPSharedNetwork]
+  SRV --> CC[DHCPClientClass]
+  SCO -. serves .-> PFX
+  SCO --> POOL[DHCPPool]
+  SCO --> EXC[DHCPExclusion]
+  SCO --> RES[DHCPReservation]
+  SCO --> PDP[DHCPPrefixDelegationPool]
+  SCO --> DPR[DHCPDelegatedPrefixReservation]
+  SCO --> LEA[DHCPLease]
+  RES -. reserves .-> IP
+  OD[DHCPOptionDefinition] --> OPT[DHCPOption]
+  OPT -. attaches to exactly one of .-> SRV
+  OPT -.-> SCO
+  OPT -.-> POOL
+  OPT -.-> PDP
+  OPT -.-> RES
+  classDef ext fill:#1f3a5f,stroke:#4a90d9,color:#fff;
+```
+
+`DHCPOption` is a single table with seven nullable parent FKs and a database constraint that
+exactly one is set, so an option value is queryable ("everywhere code 6 is set") and diffable
+across vendors regardless of which level it lives at.
+
 ### Two design decisions worth knowing
 
 **A scope is keyed by `(server, prefix)`, not by prefix alone.** This is what makes the app a

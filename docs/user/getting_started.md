@@ -48,6 +48,11 @@ DHCPv6 daemon (Kea runs `dhcp4` and `dhcp6` as distinct daemons, so each is its 
 
 ![DHCP Servers list](../images/dhcp-servers-list.jpg)
 
+A server's detail page rolls up everything it owns: its scopes, shared networks, client classes,
+and server-level options, each as a linked table.
+
+![DHCP Server detail page](../images/dhcp-server-detail.jpg)
+
 ### Scopes
 
 A **Scope** is a subnet on one server, linked to an `ipam.Prefix`. Because identity is
@@ -56,6 +61,11 @@ Here `10.0.10.0/24` appears twice, served by both the Microsoft and the Kea serv
 IPv6 scope. That duplication is not an error; it is the migration delta waiting to be queried.
 
 ![DHCP Scopes list, one prefix served by two vendors](../images/dhcp-scopes-list.jpg)
+
+Opening a scope shows its full configuration, with its pools, exclusions, reservations,
+prefix-delegation pools, options, and leases all listed inline.
+
+![DHCP Scope detail page with its child objects](../images/dhcp-scope-detail.jpg)
 
 From here, the [Migration Workflow](migration_workflow.md) shows how to compare two servers,
 schedule drift detection, and export a Kea config; and

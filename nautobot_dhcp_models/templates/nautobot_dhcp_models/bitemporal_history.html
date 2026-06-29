@@ -39,8 +39,14 @@
           <tr {% if not row.recorded_during.upper %}class="success"{% endif %}>
             <td>{{ forloop.counter }}</td>
             <td><code>{{ row.entry_id|truncatechars:13 }}</code></td>
-            <td><code>{{ row.valid_during }}</code></td>
-            <td><code>{{ row.recorded_during }}</code></td>
+            <td>
+              {{ row.valid_during.lower|date:"Y-m-d H:i:s" }} &rarr;
+              {% if row.valid_during.upper %}{{ row.valid_during.upper|date:"Y-m-d H:i:s" }}{% else %}&infin;{% endif %}
+            </td>
+            <td>
+              {{ row.recorded_during.lower|date:"Y-m-d H:i:s" }} &rarr;
+              {% if row.recorded_during.upper %}{{ row.recorded_during.upper|date:"Y-m-d H:i:s" }}{% else %}&infin;{% endif %}
+            </td>
             <td>
               {% if not row.recorded_during.upper %}
                 <span class="label label-success">current</span>
