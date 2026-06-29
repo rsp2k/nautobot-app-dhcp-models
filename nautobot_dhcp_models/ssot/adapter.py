@@ -350,15 +350,22 @@ class NautobotAdapter(Adapter):
             )
 
     def _add_option(self, opt, scope_prefix: str, pd_pool_key: str, reservation_ip: str) -> None:
+        # A code with no friendly name is stored with the synthetic "option-<code>"
+        # name (the create-time fallback). Load that back as "" so it matches a source
+        # that emits an empty name for an unnamed option, instead of churning forever.
+        code = opt.option_definition.code
+        option_name = opt.option_definition.name
+        if option_name == f"option-{code}":
+            option_name = ""
         self.add(
             self.dhcpoption(
                 server_name=self.server_name,
                 scope_prefix=scope_prefix,
                 pd_pool_key=pd_pool_key,
                 reservation_ip=reservation_ip,
-                code=opt.option_definition.code,
+                code=code,
                 value=opt.value,
-                option_name=opt.option_definition.name,
+                option_name=option_name,
                 data_type=opt.option_definition.data_type,
                 space=opt.option_definition.space,
                 user_context=opt.user_context,
