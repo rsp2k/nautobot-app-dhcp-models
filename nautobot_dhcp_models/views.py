@@ -581,7 +581,18 @@ class DHCPOptionUIViewSet(views.NautobotUIViewSet):
     filterset_form_class = DHCPOptionFilterForm
     serializer_class = DHCPOptionSerializer
     lookup_field = "pk"
-    queryset = DHCPOption.objects.all()
+    # Prefetch the option definition + all seven possible parents so the table's
+    # "Attached To" column does not fire a query per row.
+    queryset = DHCPOption.objects.select_related(
+        "option_definition",
+        "server",
+        "shared_network",
+        "scope",
+        "pool",
+        "pd_pool",
+        "reservation",
+        "client_class",
+    )
     table_class = DHCPOptionTable
     object_detail_content = ObjectDetailContent(
         panels=(

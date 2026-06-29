@@ -982,6 +982,24 @@ class DHCPOption(VendorContextMixin, BitemporalMixin, PrimaryModel):
                 return value
         return None
 
+    @property
+    def parent(self):
+        """The object this option attaches to (server/scope/pool/...), or None.
+
+        An option carries no meaning without its parent: the same code+value lives
+        at many levels, so a flat list of options reads as duplicate rows. Surfacing
+        the parent (and ``parent_level``) is what makes the list legible.
+        """
+        return self._parent()
+
+    @property
+    def parent_level(self):
+        """The kind of parent this option attaches to, e.g. 'scope' or 'server'."""
+        for field in DHCP_OPTION_PARENTS:
+            if getattr(self, f"{field}_id", None) is not None:
+                return field.replace("_", " ")
+        return ""
+
     def clean(self):
         """Validate exactly one parent FK is set (friendly form-level error)."""
         super().clean()

@@ -428,8 +428,9 @@ class DHCPOptionTable(BaseTable):
     """Table for DHCPOption list view."""
 
     pk = ToggleColumn()
-    option = tables.Column(accessor="option_definition", verbose_name="Option", linkify=True)
-    option_definition = tables.Column(linkify=True)
+    option_definition = tables.Column(verbose_name="Option", linkify=True)
+    parent_level = tables.Column(verbose_name="Level", orderable=False)
+    parent = tables.Column(verbose_name="Attached To", linkify=True, orderable=False)
     actions = ButtonsColumn(
         models.DHCPOption,
         buttons=("changelog", "edit", "delete"),
@@ -441,15 +442,17 @@ class DHCPOptionTable(BaseTable):
         model = models.DHCPOption
         fields = (
             "pk",
-            "option",
             "option_definition",
+            "parent_level",
+            "parent",
             "value",
             "actions",
         )
         default_columns = (
             "pk",
-            "option",
             "option_definition",
+            "parent_level",
+            "parent",
             "value",
             "actions",
         )
