@@ -476,20 +476,46 @@ class DHCPScope(VendorContextMixin, BitemporalMixin, PrimaryModel):
         db_index=True,
         help_text="IP family (4 or 6), derived from the prefix.",
     )
-    # Lease timers.
+    # Lease timers. The valid triplet (min/default/max) and the v6 preferred
+    # triplet (min/preferred/max) map to Kea's min-/max-valid-lifetime and
+    # min-/max-preferred-lifetime; the min/max bounds are nullable (Microsoft has
+    # only the single lease duration, so its adapter leaves them unset).
+    min_lease_time = models.PositiveIntegerField(
+        null=True,
+        blank=True,
+        validators=LEASE_TIME_VALIDATORS,
+        help_text="Minimum valid lease lifetime (seconds). Kea min-valid-lifetime.",
+    )
     default_lease_time = models.PositiveIntegerField(
         default=86400,
         validators=LEASE_TIME_VALIDATORS,
-        help_text="Default/valid lease lifetime (seconds).",
+        help_text="Default/valid lease lifetime (seconds). Kea valid-lifetime.",
     )
-    max_lease_time = models.PositiveIntegerField(null=True, blank=True, validators=LEASE_TIME_VALIDATORS)
+    max_lease_time = models.PositiveIntegerField(
+        null=True,
+        blank=True,
+        validators=LEASE_TIME_VALIDATORS,
+        help_text="Maximum valid lease lifetime (seconds). Kea max-valid-lifetime.",
+    )
     renew_timer = models.PositiveIntegerField(null=True, blank=True, help_text="T1 (seconds).")
     rebind_timer = models.PositiveIntegerField(null=True, blank=True, help_text="T2 (seconds).")
+    min_preferred_lifetime = models.PositiveIntegerField(
+        null=True,
+        blank=True,
+        validators=LEASE_TIME_VALIDATORS,
+        help_text="DHCPv6 minimum preferred lifetime (seconds). Kea min-preferred-lifetime.",
+    )
     preferred_lifetime = models.PositiveIntegerField(
         null=True,
         blank=True,
         validators=LEASE_TIME_VALIDATORS,
         help_text="DHCPv6 preferred lifetime (seconds); the address/prefix is preferred until this elapses.",
+    )
+    max_preferred_lifetime = models.PositiveIntegerField(
+        null=True,
+        blank=True,
+        validators=LEASE_TIME_VALIDATORS,
+        help_text="DHCPv6 maximum preferred lifetime (seconds). Kea max-preferred-lifetime.",
     )
     # Selection / behavior.
     match_client_id = models.BooleanField(null=True, blank=True)

@@ -34,9 +34,13 @@ from nautobot_dhcp_models.ssot.base import (
 _SCOPE_FIELDS = (
     "name",
     "state",
+    "min_lease_time",
     "default_lease_time",
+    "max_lease_time",
     "description",
+    "min_preferred_lifetime",
     "preferred_lifetime",
+    "max_preferred_lifetime",
     "rapid_commit",
     "allocator",
     "pd_allocator",

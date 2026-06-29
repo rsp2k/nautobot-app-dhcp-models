@@ -38,9 +38,13 @@ class DhcpScope(DiffSyncModel):
     _attributes = (
         "name",
         "state",
+        "min_lease_time",
         "default_lease_time",
+        "max_lease_time",
         "description",
+        "min_preferred_lifetime",
         "preferred_lifetime",
+        "max_preferred_lifetime",
         "rapid_commit",
         "allocator",
         "pd_allocator",
@@ -57,10 +61,14 @@ class DhcpScope(DiffSyncModel):
     prefix: str  # CIDR, e.g. "10.0.10.0/24"
     name: str = ""
     state: str = "enabled"
+    min_lease_time: int | None = None
     default_lease_time: int = 86400
+    max_lease_time: int | None = None
     description: str = ""
     # DHCPv6 / prefix-delegation operational fields.
+    min_preferred_lifetime: int | None = None
     preferred_lifetime: int | None = None
+    max_preferred_lifetime: int | None = None
     rapid_commit: bool | None = None
     allocator: str = ""
     pd_allocator: str = ""
