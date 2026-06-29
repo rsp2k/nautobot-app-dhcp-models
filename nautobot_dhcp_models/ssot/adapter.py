@@ -81,7 +81,15 @@ class NautobotAdapter(Adapter):
         )
 
         for server in DHCPServer.objects.filter(name=self.server_name):
-            self.add(self.dhcpserver(name=server.name, vendor=server.vendor, ad_authorized=server.ad_authorized))
+            self.add(
+                self.dhcpserver(
+                    name=server.name,
+                    vendor=server.vendor,
+                    ad_authorized=server.ad_authorized,
+                    user_context=server.user_context,
+                    extra=server.extra,
+                )
+            )
 
         for scope in DHCPScope.objects.filter(server__name=self.server_name).select_related("prefix", "server"):
             self.add(
@@ -101,6 +109,8 @@ class NautobotAdapter(Adapter):
                     interface_id=scope.interface_id,
                     reservations_in_subnet=scope.reservations_in_subnet,
                     reservations_out_of_pool=scope.reservations_out_of_pool,
+                    user_context=scope.user_context,
+                    extra=scope.extra,
                 )
             )
 
@@ -112,6 +122,8 @@ class NautobotAdapter(Adapter):
                     start_address=str(pool.start_address),
                     end_address=str(pool.end_address),
                     description=pool.description,
+                    user_context=pool.user_context,
+                    extra=pool.extra,
                 )
             )
 
@@ -141,6 +153,8 @@ class NautobotAdapter(Adapter):
                     hostname=res.hostname,
                     reservation_type=res.reservation_type,
                     description=res.description,
+                    user_context=res.user_context,
+                    extra=res.extra,
                 )
             )
 
@@ -157,6 +171,8 @@ class NautobotAdapter(Adapter):
                     excluded_prefix=_excl(pdp.excluded_prefix),
                     excluded_prefix_length=pdp.excluded_prefix_length,
                     description=pdp.description,
+                    user_context=pdp.user_context,
+                    extra=pdp.extra,
                 )
             )
 
@@ -176,6 +192,8 @@ class NautobotAdapter(Adapter):
                     excluded_prefix=_excl(dpr.excluded_prefix),
                     excluded_prefix_length=dpr.excluded_prefix_length,
                     description=dpr.description,
+                    user_context=dpr.user_context,
+                    extra=dpr.extra,
                 )
             )
 
@@ -194,6 +212,8 @@ class NautobotAdapter(Adapter):
                     lease_type=lease.lease_type,
                     prefix_length=lease.prefix_length,
                     expires=canonical_dt(lease.expires),
+                    user_context=lease.user_context,
+                    extra=lease.extra,
                 )
             )
 
@@ -235,5 +255,7 @@ class NautobotAdapter(Adapter):
                 option_name=opt.option_definition.name,
                 data_type=opt.option_definition.data_type,
                 space=opt.option_definition.space,
+                user_context=opt.user_context,
+                extra=opt.extra,
             )
         )

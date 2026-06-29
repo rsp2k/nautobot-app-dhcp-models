@@ -45,7 +45,23 @@ _SCOPE_FIELDS = (
     "interface_id",
     "reservations_in_subnet",
     "reservations_out_of_pool",
+    "user_context",
+    "extra",
 )
+
+# The two vendor-context escape-hatch fields, carried on every config model.
+_CONTEXT_FIELDS = ("user_context", "extra")
+
+
+def _context_kwargs(attrs: dict) -> dict:
+    """create()-time kwargs for the user_context/extra passthrough fields."""
+    return {f: attrs.get(f, {}) for f in _CONTEXT_FIELDS}
+
+
+def _context_drift(attrs: dict) -> dict:
+    """update()-time drift subset for the user_context/extra passthrough fields."""
+    return {f: attrs[f] for f in _CONTEXT_FIELDS if f in attrs}
+
 
 # --------------------------------------------------------------------------- helpers
 
@@ -184,6 +200,7 @@ class NautobotDhcpServer(DhcpServer):
                 "vendor": attrs.get("vendor", "other"),
                 "ad_authorized": attrs.get("ad_authorized"),
                 "status": status,
+                **_context_kwargs(attrs),
             },
         )
         return super().create(adapter, ids, attrs)
@@ -192,7 +209,7 @@ class NautobotDhcpServer(DhcpServer):
         from nautobot_dhcp_models.models import DHCPServer
 
         DHCPServer.objects.filter(name=self.name).update(
-            **{k: v for k, v in attrs.items() if k in ("vendor", "ad_authorized")}
+            **{k: v for k, v in attrs.items() if k in ("vendor", "ad_authorized", *_CONTEXT_FIELDS)}
         )
         return super().update(attrs)
 
@@ -240,6 +257,7 @@ class NautobotDhcpPool(DhcpPool):
             start_address=ids["start_address"],
             end_address=ids["end_address"],
             description=attrs.get("description", ""),
+            **_context_kwargs(attrs),
         )
         return super().create(adapter, ids, attrs)
 
@@ -251,8 +269,9 @@ class NautobotDhcpPool(DhcpPool):
             start_address=self.start_address,
             end_address=self.end_address,
         )
-        if "description" in attrs:
-            pool.amend(description=attrs["description"])
+        drift = {**({"description": attrs["description"]} if "description" in attrs else {}), **_context_drift(attrs)}
+        if drift:
+            pool.amend(**drift)
         return super().update(attrs)
 
     def delete(self):
@@ -319,6 +338,7 @@ class NautobotDhcpReservation(DhcpReservation):
             hostname=attrs.get("hostname", ""),
             reservation_type=attrs.get("reservation_type", "dhcp"),
             description=attrs.get("description", ""),
+            **_context_kwargs(attrs),
         )
         return super().create(adapter, ids, attrs)
 
@@ -331,11 +351,11 @@ class NautobotDhcpReservation(DhcpReservation):
         )
 
     def update(self, attrs: dict[str, Any]):
-        drift = {
-            k: v
-            for k, v in attrs.items()
-            if k in ("identifier_type", "mac_address", "client_id", "duid", "hostname", "reservation_type", "description")
-        }
+        fields = (
+            "identifier_type", "mac_address", "client_id", "duid", "hostname",
+            "reservation_type", "description", *_CONTEXT_FIELDS,
+        )
+        drift = {k: v for k, v in attrs.items() if k in fields}
         if drift:
             self._resolve().amend(**drift)
         return super().update(attrs)
@@ -362,6 +382,7 @@ class NautobotDhcpLease(DhcpLease):
             prefix_length=attrs.get("prefix_length"),
             expires=_parse_dt(attrs.get("expires", "")),
             valid_during=_lease_window(attrs.get("expires", "")),
+            **_context_kwargs(attrs),
         )
         return super().create(adapter, ids, attrs)
 
@@ -387,9 +408,11 @@ class NautobotDhcpLease(DhcpLease):
                 prefix_length=attrs.get("prefix_length", self.prefix_length),
                 expires=_parse_dt(expires_iso),
                 valid_during=_lease_window(expires_iso),
+                user_context=attrs.get("user_context", self.user_context),
+                extra=attrs.get("extra", self.extra),
             )
         else:
-            for field in ("hostname", "lease_state", "lease_type", "prefix_length"):
+            for field in ("hostname", "lease_state", "lease_type", "prefix_length", *_CONTEXT_FIELDS):
                 if field in attrs:
                     setattr(lease, field, attrs[field])
             if "expires" in attrs:
@@ -448,6 +471,7 @@ class NautobotDhcpOption(DhcpOption):
         DHCPOption.objects.create(
             option_definition=optdef,
             value=attrs.get("value", ""),
+            **_context_kwargs(attrs),
             **parent,
         )
         return super().create(adapter, ids, attrs)
@@ -461,8 +485,9 @@ class NautobotDhcpOption(DhcpOption):
         return DHCPOption.objects.get(option_definition__code=self.code, **parent)
 
     def update(self, attrs: dict[str, Any]):
-        if "value" in attrs:
-            self._resolve().amend(value=attrs["value"])
+        drift = {**({"value": attrs["value"]} if "value" in attrs else {}), **_context_drift(attrs)}
+        if drift:
+            self._resolve().amend(**drift)
         return super().update(attrs)
 
     def delete(self):
@@ -484,6 +509,7 @@ class NautobotDhcpPrefixDelegationPool(DhcpPrefixDelegationPool):
             excluded_prefix=attrs.get("excluded_prefix") or None,
             excluded_prefix_length=attrs.get("excluded_prefix_length"),
             description=attrs.get("description", ""),
+            **_context_kwargs(attrs),
         )
         return super().create(adapter, ids, attrs)
 
@@ -498,7 +524,8 @@ class NautobotDhcpPrefixDelegationPool(DhcpPrefixDelegationPool):
         )
 
     def update(self, attrs: dict[str, Any]):
-        drift = {k: v for k, v in attrs.items() if k in ("excluded_prefix", "excluded_prefix_length", "description")}
+        fields = ("excluded_prefix", "excluded_prefix_length", "description", *_CONTEXT_FIELDS)
+        drift = {k: v for k, v in attrs.items() if k in fields}
         if "excluded_prefix" in drift:
             drift["excluded_prefix"] = drift["excluded_prefix"] or None
         if drift:
@@ -527,6 +554,7 @@ class NautobotDhcpDelegatedPrefixReservation(DhcpDelegatedPrefixReservation):
             excluded_prefix=attrs.get("excluded_prefix") or None,
             excluded_prefix_length=attrs.get("excluded_prefix_length"),
             description=attrs.get("description", ""),
+            **_context_kwargs(attrs),
         )
         return super().create(adapter, ids, attrs)
 
@@ -541,7 +569,7 @@ class NautobotDhcpDelegatedPrefixReservation(DhcpDelegatedPrefixReservation):
 
     def update(self, attrs: dict[str, Any]):
         fields = ("identifier_type", "duid", "mac_address", "hostname",
-                  "excluded_prefix", "excluded_prefix_length", "description")
+                  "excluded_prefix", "excluded_prefix_length", "description", *_CONTEXT_FIELDS)
         drift = {k: v for k, v in attrs.items() if k in fields}
         if "excluded_prefix" in drift:
             drift["excluded_prefix"] = drift["excluded_prefix"] or None

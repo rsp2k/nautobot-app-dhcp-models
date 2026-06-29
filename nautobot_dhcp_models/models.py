@@ -107,13 +107,43 @@ COMMON_EXTRAS = (
 )
 
 
+class VendorContextMixin(models.Model):
+    """Two JSON escape hatches so a vendor config round-trips without loss.
+
+    - ``user_context`` maps 1:1 to a vendor's explicit metadata field (ISC Kea's
+      ``user-context``); also a handy place for operator-attached annotations.
+    - ``extra`` is a passthrough bucket for config keys this app does not yet
+      model as first-class columns. A source adapter dumps the keys it didn't
+      consume here; the exporter spreads them back into the emitted element (only
+      filling gaps, never overriding a modeled field). This keeps a sync lossless
+      while the normalized columns still drive the cross-vendor diff.
+
+    Abstract; mixed into the config-bearing models. Both default to ``{}`` and are
+    safe on MySQL (JSONField is supported on both backends).
+    """
+
+    user_context = models.JSONField(
+        blank=True,
+        default=dict,
+        help_text="Vendor metadata (Kea 'user-context'); arbitrary JSON.",
+    )
+    extra = models.JSONField(
+        blank=True,
+        default=dict,
+        help_text="Unmodeled vendor config keys, preserved verbatim for lossless round-trip.",
+    )
+
+    class Meta:
+        abstract = True
+
+
 # ---------------------------------------------------------------------------
 # Infrastructure / catalog (NOT bitemporal)
 # ---------------------------------------------------------------------------
 
 
 @extras_features(*COMMON_EXTRAS, "statuses")
-class DHCPServer(PrimaryModel):
+class DHCPServer(VendorContextMixin, PrimaryModel):
     """A DHCP server instance (Microsoft AD DHCP, ISC Kea, ISC dhcpd, dnsmasq, ...).
 
     Infrastructure, not a synced fact -- declared/discovered once and edited in
@@ -328,7 +358,7 @@ class DHCPRedundancyGroupMember(PrimaryModel):
 
 
 @extras_features(*COMMON_EXTRAS)
-class DHCPClientClass(BitemporalMixin, PrimaryModel):
+class DHCPClientClass(VendorContextMixin, BitemporalMixin, PrimaryModel):
     """Client classification -- Kea client-class / MS DHCP policy + vendor/user class."""
 
     natural_key_field_names = ("server", "name")
@@ -367,7 +397,7 @@ class DHCPClientClass(BitemporalMixin, PrimaryModel):
 
 
 @extras_features(*COMMON_EXTRAS)
-class DHCPSharedNetwork(BitemporalMixin, PrimaryModel):
+class DHCPSharedNetwork(VendorContextMixin, BitemporalMixin, PrimaryModel):
     """Grouping of subnets on one physical link -- Kea shared-network / MS superscope."""
 
     natural_key_field_names = ("server", "name")
@@ -402,7 +432,7 @@ class DHCPSharedNetwork(BitemporalMixin, PrimaryModel):
 
 
 @extras_features(*COMMON_EXTRAS)
-class DHCPScope(BitemporalMixin, PrimaryModel):
+class DHCPScope(VendorContextMixin, BitemporalMixin, PrimaryModel):
     """A DHCP scope/subnet -- Kea subnet4 / MS scope. The central model.
 
     Identity is ``(server, prefix)`` so the same subnet served by two vendors
@@ -576,7 +606,7 @@ class DHCPScope(BitemporalMixin, PrimaryModel):
 
 
 @extras_features(*COMMON_EXTRAS)
-class DHCPPool(BitemporalMixin, PrimaryModel):
+class DHCPPool(VendorContextMixin, BitemporalMixin, PrimaryModel):
     """An address range within a scope that hands out dynamic leases (Kea pool)."""
 
     natural_key_field_names = ("scope", "start_address", "end_address")
@@ -671,7 +701,7 @@ class DHCPExclusion(BitemporalMixin, PrimaryModel):
 
 
 @extras_features(*COMMON_EXTRAS)
-class DHCPReservation(BitemporalMixin, PrimaryModel):
+class DHCPReservation(VendorContextMixin, BitemporalMixin, PrimaryModel):
     """A fixed IP<->identifier binding -- Kea host reservation / MS reservation."""
 
     natural_key_field_names = ("scope", "ip_address")
@@ -771,7 +801,7 @@ def _exactly_one_option_parent_q():
 
 
 @extras_features("custom_fields", "custom_validators", "export_templates", "graphql", "relationships", "webhooks")
-class DHCPOption(BitemporalMixin, PrimaryModel):
+class DHCPOption(VendorContextMixin, BitemporalMixin, PrimaryModel):
     """An option value applied at one of six levels.
 
     Microsoft and Kea both attach options at server / shared-network / scope /
@@ -880,7 +910,7 @@ class DHCPLeaseAllVersionsManager(BaseManager.from_queryset(DHCPLeaseQuerySet)):
 
 
 @extras_features(*COMMON_EXTRAS)
-class DHCPLease(BitemporalMixin, PrimaryModel):
+class DHCPLease(VendorContextMixin, BitemporalMixin, PrimaryModel):
     """An observed DHCP lease.
 
     Bitemporal: ``valid_during`` is the lease's ``[starts, expires]`` wire-time
@@ -1012,7 +1042,7 @@ class DHCPLease(BitemporalMixin, PrimaryModel):
 
 
 @extras_features(*COMMON_EXTRAS)
-class DHCPPrefixDelegationPool(BitemporalMixin, PrimaryModel):
+class DHCPPrefixDelegationPool(VendorContextMixin, BitemporalMixin, PrimaryModel):
     """A DHCPv6 prefix-delegation pool -- Kea ``pd-pools`` entry.
 
     Defines the *capacity to delegate*: a delegating ``prefix``/``prefix_length``
@@ -1087,7 +1117,7 @@ class DHCPPrefixDelegationPool(BitemporalMixin, PrimaryModel):
 
 
 @extras_features(*COMMON_EXTRAS)
-class DHCPDelegatedPrefixReservation(BitemporalMixin, PrimaryModel):
+class DHCPDelegatedPrefixReservation(VendorContextMixin, BitemporalMixin, PrimaryModel):
     """A reserved/known delegated prefix for a specific DHCPv6 client.
 
     The PD analogue of ``DHCPReservation``: instead of pinning an address to a

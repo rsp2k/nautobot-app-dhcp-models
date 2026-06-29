@@ -16,11 +16,13 @@ class DhcpServer(DiffSyncModel):
 
     _modelname = "dhcpserver"
     _identifiers = ("name",)
-    _attributes = ("vendor", "ad_authorized")
+    _attributes = ("vendor", "ad_authorized", "user_context", "extra")
 
     name: str
     vendor: str = "other"
     ad_authorized: bool | None = None
+    user_context: dict = {}
+    extra: dict = {}
 
 
 class DhcpScope(DiffSyncModel):
@@ -47,6 +49,8 @@ class DhcpScope(DiffSyncModel):
         "interface_id",
         "reservations_in_subnet",
         "reservations_out_of_pool",
+        "user_context",
+        "extra",
     )
 
     server_name: str
@@ -65,6 +69,8 @@ class DhcpScope(DiffSyncModel):
     interface_id: str = ""
     reservations_in_subnet: bool | None = None
     reservations_out_of_pool: bool | None = None
+    user_context: dict = {}
+    extra: dict = {}
 
 
 class DhcpPool(DiffSyncModel):
@@ -72,13 +78,15 @@ class DhcpPool(DiffSyncModel):
 
     _modelname = "dhcppool"
     _identifiers = ("server_name", "prefix", "start_address", "end_address")
-    _attributes = ("description",)
+    _attributes = ("description", "user_context", "extra")
 
     server_name: str
     prefix: str
     start_address: str
     end_address: str
     description: str = ""
+    user_context: dict = {}
+    extra: dict = {}
 
 
 class DhcpExclusion(DiffSyncModel):
@@ -104,7 +112,17 @@ class DhcpReservation(DiffSyncModel):
 
     _modelname = "dhcpreservation"
     _identifiers = ("server_name", "prefix", "ip_address")
-    _attributes = ("identifier_type", "mac_address", "client_id", "duid", "hostname", "reservation_type", "description")
+    _attributes = (
+        "identifier_type",
+        "mac_address",
+        "client_id",
+        "duid",
+        "hostname",
+        "reservation_type",
+        "description",
+        "user_context",
+        "extra",
+    )
 
     server_name: str
     prefix: str
@@ -116,6 +134,8 @@ class DhcpReservation(DiffSyncModel):
     hostname: str = ""
     reservation_type: str = "dhcp"
     description: str = ""
+    user_context: dict = {}
+    extra: dict = {}
 
 
 class DhcpPrefixDelegationPool(DiffSyncModel):
@@ -127,7 +147,7 @@ class DhcpPrefixDelegationPool(DiffSyncModel):
 
     _modelname = "dhcpprefixdelegationpool"
     _identifiers = ("server_name", "prefix", "pd_prefix", "prefix_length", "delegated_length")
-    _attributes = ("excluded_prefix", "excluded_prefix_length", "description")
+    _attributes = ("excluded_prefix", "excluded_prefix_length", "description", "user_context", "extra")
 
     server_name: str
     prefix: str  # the owning scope's CIDR
@@ -137,6 +157,8 @@ class DhcpPrefixDelegationPool(DiffSyncModel):
     excluded_prefix: str = ""
     excluded_prefix_length: int | None = None
     description: str = ""
+    user_context: dict = {}
+    extra: dict = {}
 
 
 class DhcpDelegatedPrefixReservation(DiffSyncModel):
@@ -152,6 +174,8 @@ class DhcpDelegatedPrefixReservation(DiffSyncModel):
         "excluded_prefix",
         "excluded_prefix_length",
         "description",
+        "user_context",
+        "extra",
     )
 
     server_name: str
@@ -165,6 +189,8 @@ class DhcpDelegatedPrefixReservation(DiffSyncModel):
     excluded_prefix: str = ""
     excluded_prefix_length: int | None = None
     description: str = ""
+    user_context: dict = {}
+    extra: dict = {}
 
 
 class DhcpLease(DiffSyncModel):
@@ -176,7 +202,17 @@ class DhcpLease(DiffSyncModel):
 
     _modelname = "dhcplease"
     _identifiers = ("server_name", "prefix", "ip_address")
-    _attributes = ("mac_address", "duid", "hostname", "lease_state", "lease_type", "prefix_length", "expires")
+    _attributes = (
+        "mac_address",
+        "duid",
+        "hostname",
+        "lease_state",
+        "lease_type",
+        "prefix_length",
+        "expires",
+        "user_context",
+        "extra",
+    )
 
     server_name: str
     prefix: str
@@ -188,6 +224,8 @@ class DhcpLease(DiffSyncModel):
     lease_type: str = "na"
     prefix_length: int | None = None
     expires: str = ""  # canonical ISO-8601, "" if unknown
+    user_context: dict = {}
+    extra: dict = {}
 
 
 class DhcpOption(DiffSyncModel):
@@ -208,7 +246,7 @@ class DhcpOption(DiffSyncModel):
     # forever against an optdef another vendor seeded with a real type. Since
     # DiffSync passes only _attributes to create(), the optdef get_or_create falls
     # back to its "string" default for a brand-new code -- matching what Kea sends.
-    _attributes = ("value", "option_name", "space")
+    _attributes = ("value", "option_name", "space", "user_context", "extra")
 
     server_name: str
     scope_prefix: str
@@ -223,3 +261,5 @@ class DhcpOption(DiffSyncModel):
     # bare field would never reach the target and v6 options would be mis-stored
     # in the dhcp4 space. It's still parent-determined, so it never actually drifts.
     space: str = "dhcp4"
+    user_context: dict = {}
+    extra: dict = {}
