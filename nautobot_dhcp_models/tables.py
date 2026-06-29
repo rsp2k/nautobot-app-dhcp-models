@@ -203,6 +203,7 @@ class DHCPScopeTable(BaseTable):
         default_columns = (
             "pk",
             "scope",
+            "name",
             "server",
             "prefix",
             "state",
