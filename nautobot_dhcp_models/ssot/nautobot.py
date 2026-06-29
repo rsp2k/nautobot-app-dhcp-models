@@ -25,6 +25,8 @@ from nautobot_dhcp_models.ssot.base import (
     DhcpOption,
     DhcpPool,
     DhcpPrefixDelegationPool,
+    DhcpRedundancyGroup,
+    DhcpRedundancyGroupMember,
     DhcpReservation,
     DhcpScope,
     DhcpServer,
@@ -186,6 +188,25 @@ def _resolve_scope(server_name: str, cidr: str):
     return DHCPScope.objects.get(server__name=server_name, prefix=prefix)
 
 
+_REDUNDANCY_FIELDS = (
+    "mode",
+    "mclt",
+    "load_balance_percent",
+    "max_response_delay",
+    "max_unacked_clients",
+    "heartbeat_delay",
+    "state_switch_interval",
+    "enabled",
+    "description",
+)
+
+
+def _resolve_redundancy_group(name: str):
+    from nautobot_dhcp_models.models import DHCPRedundancyGroup
+
+    return DHCPRedundancyGroup.objects.get(name=name)
+
+
 def _resolve_shared_network(server_name: str, name: str):
     """Resolve a shared-network by (server, name); None for the empty membership."""
     if not name:
@@ -281,6 +302,70 @@ class NautobotDhcpServer(DhcpServer):
         from nautobot_dhcp_models.models import DHCPServer
 
         DHCPServer.objects.filter(name=self.name).delete()
+        super().delete()
+        return self
+
+
+class NautobotDhcpRedundancyGroup(DhcpRedundancyGroup):
+    @classmethod
+    def create(cls, adapter, ids: dict[str, Any], attrs: dict[str, Any]):
+        from nautobot_dhcp_models.models import DHCPRedundancyGroup
+
+        # update_or_create: the group is shared infrastructure, upserted idempotently
+        # from each member server's sync (both peers describe the same relationship).
+        DHCPRedundancyGroup.objects.update_or_create(
+            name=ids["name"],
+            defaults={f: attrs[f] for f in _REDUNDANCY_FIELDS if f in attrs},
+        )
+        return super().create(adapter, ids, attrs)
+
+    def update(self, attrs: dict[str, Any]):
+        from nautobot_dhcp_models.models import DHCPRedundancyGroup
+
+        DHCPRedundancyGroup.objects.filter(name=self.name).update(
+            **{k: v for k, v in attrs.items() if k in _REDUNDANCY_FIELDS}
+        )
+        return super().update(attrs)
+
+    def delete(self):
+        from nautobot_dhcp_models.models import DHCPRedundancyGroup
+
+        DHCPRedundancyGroup.objects.filter(name=self.name).delete()
+        super().delete()
+        return self
+
+
+class NautobotDhcpRedundancyGroupMember(DhcpRedundancyGroupMember):
+    @classmethod
+    def create(cls, adapter, ids: dict[str, Any], attrs: dict[str, Any]):
+        from nautobot_dhcp_models.models import DHCPRedundancyGroupMember
+
+        DHCPRedundancyGroupMember.objects.create(
+            group=_resolve_redundancy_group(ids["group_name"]),
+            server=_resolve_server(ids["server_name"]),
+            role=attrs.get("role", "primary"),
+            url=attrs.get("url", ""),
+            description=attrs.get("description", ""),
+        )
+        return super().create(adapter, ids, attrs)
+
+    def _resolve(self):
+        from nautobot_dhcp_models.models import DHCPRedundancyGroupMember
+
+        return DHCPRedundancyGroupMember.objects.get(
+            group__name=self.group_name, server__name=self.server_name
+        )
+
+    def update(self, attrs: dict[str, Any]):
+        member = self._resolve()
+        for field in ("role", "url", "description"):
+            if field in attrs:
+                setattr(member, field, attrs[field])
+        member.save()
+        return super().update(attrs)
+
+    def delete(self):
+        self._resolve().delete()
         super().delete()
         return self
 

@@ -40,6 +40,57 @@ class DhcpServer(DiffSyncModel):
     extra: dict = {}
 
 
+class DhcpRedundancyGroup(DiffSyncModel):
+    """A vendor-neutral redundancy/failover relationship, keyed by its global name.
+
+    A CROSS-server entity (unlike every other model, which belongs to one server):
+    its members are servers. Each source emits the group plus ONLY its own server's
+    membership, so two peers in one relationship each contribute their own member
+    row. The target loader scopes groups to those THIS server is a member of, so a
+    per-server sync never touches another server's membership. Infrastructure, not
+    bitemporal -- the tuning fields are vendor-specific and nullable.
+    """
+
+    _modelname = "dhcpredundancygroup"
+    _identifiers = ("name",)
+    _attributes = (
+        "mode",
+        "mclt",
+        "load_balance_percent",
+        "max_response_delay",
+        "max_unacked_clients",
+        "heartbeat_delay",
+        "state_switch_interval",
+        "enabled",
+        "description",
+    )
+
+    name: str
+    mode: str = "hot-standby"
+    mclt: int | None = None
+    load_balance_percent: int | None = None
+    max_response_delay: int | None = None
+    max_unacked_clients: int | None = None
+    heartbeat_delay: int | None = None
+    state_switch_interval: int | None = None
+    enabled: bool = True
+    description: str = ""
+
+
+class DhcpRedundancyGroupMember(DiffSyncModel):
+    """One server's participation (role + peer endpoint) in a redundancy group."""
+
+    _modelname = "dhcpredundancygroupmember"
+    _identifiers = ("group_name", "server_name")
+    _attributes = ("role", "url", "description")
+
+    group_name: str
+    server_name: str
+    role: str = "primary"
+    url: str = ""
+    description: str = ""
+
+
 class DhcpSharedNetwork(DiffSyncModel):
     """A shared-network / superscope grouping subnets on one link, keyed by (server, name).
 

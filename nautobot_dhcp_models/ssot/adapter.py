@@ -19,6 +19,8 @@ from nautobot_dhcp_models.ssot.nautobot import (
     NautobotDhcpOption,
     NautobotDhcpPool,
     NautobotDhcpPrefixDelegationPool,
+    NautobotDhcpRedundancyGroup,
+    NautobotDhcpRedundancyGroupMember,
     NautobotDhcpReservation,
     NautobotDhcpScope,
     NautobotDhcpServer,
@@ -40,6 +42,8 @@ class NautobotAdapter(Adapter):
     """Load dhcp-models current beliefs for a single server."""
 
     dhcpserver = NautobotDhcpServer
+    dhcpredundancygroup = NautobotDhcpRedundancyGroup
+    dhcpredundancygroupmember = NautobotDhcpRedundancyGroupMember
     dhcpsharednetwork = NautobotDhcpSharedNetwork
     dhcpscope = NautobotDhcpScope
     dhcppool = NautobotDhcpPool
@@ -52,6 +56,8 @@ class NautobotAdapter(Adapter):
 
     top_level = (
         "dhcpserver",
+        "dhcpredundancygroup",
+        "dhcpredundancygroupmember",
         "dhcpsharednetwork",
         "dhcpscope",
         "dhcppool",
@@ -78,6 +84,7 @@ class NautobotAdapter(Adapter):
             DHCPOption,
             DHCPPool,
             DHCPPrefixDelegationPool,
+            DHCPRedundancyGroupMember,
             DHCPReservation,
             DHCPScope,
             DHCPServer,
@@ -97,6 +104,43 @@ class NautobotAdapter(Adapter):
                     host_identifier_priority=list(server.host_identifier_priority or []),
                     user_context=server.user_context,
                     extra=server.extra,
+                )
+            )
+
+        # Redundancy is a CROSS-server entity. Load ONLY the groups this server is a
+        # member of (via its own memberships) and ONLY this server's member rows --
+        # never all groups globally, or syncing another source would diff-delete them.
+        memberships = list(
+            DHCPRedundancyGroupMember.objects.filter(server__name=self.server_name).select_related(
+                "group", "server"
+            )
+        )
+        seen_groups = set()
+        for member in memberships:
+            grp = member.group
+            if grp.pk not in seen_groups:
+                seen_groups.add(grp.pk)
+                self.add(
+                    self.dhcpredundancygroup(
+                        name=grp.name,
+                        mode=grp.mode,
+                        mclt=grp.mclt,
+                        load_balance_percent=grp.load_balance_percent,
+                        max_response_delay=grp.max_response_delay,
+                        max_unacked_clients=grp.max_unacked_clients,
+                        heartbeat_delay=grp.heartbeat_delay,
+                        state_switch_interval=grp.state_switch_interval,
+                        enabled=grp.enabled,
+                        description=grp.description,
+                    )
+                )
+            self.add(
+                self.dhcpredundancygroupmember(
+                    group_name=grp.name,
+                    server_name=self.server_name,
+                    role=member.role,
+                    url=member.url,
+                    description=member.description,
                 )
             )
 
