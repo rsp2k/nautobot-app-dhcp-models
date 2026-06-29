@@ -26,7 +26,7 @@ Everything is reachable from the **DHCP** tab in the Nautobot sidebar, grouped b
 
 | Group | Items |
 |---|---|
-| Servers | DHCP Servers |
+| Servers | DHCP Servers, Redundancy Groups, Redundancy Members |
 | Scopes | DHCP Scopes, Shared Networks, Pools, Exclusions |
 | Reservations | Reservations |
 | Prefix Delegation | PD Pools, Delegated Prefix Reservations |
@@ -42,6 +42,8 @@ carries valid-time and recording-time windows; see [Bitemporal Records](feature_
 | Model | Purpose | Bitemporal |
 |---|---|---|
 | `DHCPServer` | A DHCP server instance (vendor: microsoft / kea / isc-dhcpd / dnsmasq / other) | no |
+| `DHCPRedundancyGroup` | A failover / HA relationship (MS Failover · Kea HA · ISC dhcpd failover) | no |
+| `DHCPRedundancyGroupMember` | One server's role + endpoint within a redundancy group | no |
 | `DHCPOptionDefinition` | Catalog of option codes, keyed by `(space, code)` | no |
 | `DHCPSharedNetwork` | Kea shared-network / MS superscope grouping | yes |
 | `DHCPScope` | Kea subnet4·subnet6 / MS scope — links to `ipam.Prefix` | yes |
@@ -63,6 +65,9 @@ graph TD
   SRV[DHCPServer] --> SCO[DHCPScope]
   SRV --> SN[DHCPSharedNetwork]
   SRV --> CC[DHCPClientClass]
+  RG[DHCPRedundancyGroup] --> RGM[DHCPRedundancyGroupMember]
+  RGM -. for .-> SRV
+  SCO -. protected by .-> RG
   SCO -. serves .-> PFX
   SCO --> POOL[DHCPPool]
   SCO --> EXC[DHCPExclusion]
@@ -84,7 +89,7 @@ graph TD
 exactly one is set, so an option value is queryable ("everywhere code 6 is set") and diffable
 across vendors regardless of which level it lives at.
 
-### Two design decisions worth knowing
+### Three design decisions worth knowing
 
 **A scope is keyed by `(server, prefix)`, not by prefix alone.** This is what makes the app a
 migration tool. The same subnet served by Microsoft and by Kea becomes two rows hanging off one
@@ -95,6 +100,14 @@ path. See [Migration Workflow](migration_workflow.md).
 it from their prefix/address; the child models inherit it from their scope; the prefix-delegation
 models are IPv6-only. One schema therefore serves IPv4, IPv6, and prefix delegation without
 restructuring. See [IPv6 & Prefix Delegation](ipv6_prefix_delegation.md).
+
+**The portable settings are first-class columns; everything else rides an escape hatch.** Config
+that has a meaning across vendors (lease times, DDNS posture, client-class associations, relay
+selection, failover) is modeled as a typed, diffable field. Vendor-specific config that has no
+cross-vendor analog (Kea hook libraries, lease-database backends, MS-only DNS knobs) is preserved
+verbatim in a per-object `extra` passthrough so a sync stays lossless without polluting the diff.
+Which is which, and what each vendor populates, is laid out in
+[Cross-Vendor Coverage](feature_coverage.md).
 
 ## The SSoT ecosystem
 
@@ -119,6 +132,8 @@ flowchart LR
 - [Getting Started](getting_started.md) — install, then a short tour of the UI.
 - [Migration Workflow](migration_workflow.md) — sync two vendors in, diff them, watch for drift,
   and export the migrated Kea config out.
+- [Cross-Vendor Coverage](feature_coverage.md) — which config dimensions are modeled as diffable
+  fields, what each vendor populates, and what the escape hatch carries.
 - [IPv6 & Prefix Delegation](ipv6_prefix_delegation.md) — the DHCPv6 and IA_PD models.
 - [Bitemporal Records](feature_bitemporal.md) — the two-axis history and the `save()`/`amend()`
   mutation contract.

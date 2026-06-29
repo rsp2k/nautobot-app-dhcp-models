@@ -37,6 +37,8 @@ flowchart LR
 - [Getting Started](user/getting_started.md) — install, then a short tour of the UI.
 - [Migration Workflow](user/migration_workflow.md) — sync two vendors in, diff them, watch for
   drift, and export the migrated Kea config out.
+- [Cross-Vendor Coverage](user/feature_coverage.md) — which config dimensions are diffable fields,
+  what each vendor populates, and what the escape hatch carries.
 - [IPv6 & Prefix Delegation](user/ipv6_prefix_delegation.md) — the DHCPv6 and IA_PD models.
 - [Bitemporal Records](user/feature_bitemporal.md) — the two-axis history and the
   `save()`/`amend()` mutation contract.
