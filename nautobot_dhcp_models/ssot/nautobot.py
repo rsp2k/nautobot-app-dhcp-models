@@ -49,6 +49,7 @@ _SCOPE_FIELDS = (
     "interface_id",
     "reservations_in_subnet",
     "reservations_out_of_pool",
+    "require_client_classes",
     "user_context",
     "extra",
 )
@@ -261,6 +262,7 @@ class NautobotDhcpPool(DhcpPool):
             start_address=ids["start_address"],
             end_address=ids["end_address"],
             description=attrs.get("description", ""),
+            require_client_classes=attrs.get("require_client_classes", []),
             **_context_kwargs(attrs),
         )
         return super().create(adapter, ids, attrs)
@@ -273,7 +275,11 @@ class NautobotDhcpPool(DhcpPool):
             start_address=self.start_address,
             end_address=self.end_address,
         )
-        drift = {**({"description": attrs["description"]} if "description" in attrs else {}), **_context_drift(attrs)}
+        drift = {
+            **({"description": attrs["description"]} if "description" in attrs else {}),
+            **({"require_client_classes": attrs["require_client_classes"]} if "require_client_classes" in attrs else {}),
+            **_context_drift(attrs),
+        }
         if drift:
             pool.amend(**drift)
         return super().update(attrs)
@@ -342,6 +348,7 @@ class NautobotDhcpReservation(DhcpReservation):
             hostname=attrs.get("hostname", ""),
             reservation_type=attrs.get("reservation_type", "dhcp"),
             description=attrs.get("description", ""),
+            client_classes=attrs.get("client_classes", []),
             **_context_kwargs(attrs),
         )
         return super().create(adapter, ids, attrs)
@@ -357,7 +364,7 @@ class NautobotDhcpReservation(DhcpReservation):
     def update(self, attrs: dict[str, Any]):
         fields = (
             "identifier_type", "mac_address", "client_id", "duid", "hostname",
-            "reservation_type", "description", *_CONTEXT_FIELDS,
+            "reservation_type", "description", "client_classes", *_CONTEXT_FIELDS,
         )
         drift = {k: v for k, v in attrs.items() if k in fields}
         if drift:
@@ -513,6 +520,7 @@ class NautobotDhcpPrefixDelegationPool(DhcpPrefixDelegationPool):
             excluded_prefix=attrs.get("excluded_prefix") or None,
             excluded_prefix_length=attrs.get("excluded_prefix_length"),
             description=attrs.get("description", ""),
+            require_client_classes=attrs.get("require_client_classes", []),
             **_context_kwargs(attrs),
         )
         return super().create(adapter, ids, attrs)
@@ -528,7 +536,8 @@ class NautobotDhcpPrefixDelegationPool(DhcpPrefixDelegationPool):
         )
 
     def update(self, attrs: dict[str, Any]):
-        fields = ("excluded_prefix", "excluded_prefix_length", "description", *_CONTEXT_FIELDS)
+        fields = ("excluded_prefix", "excluded_prefix_length", "description",
+                  "require_client_classes", *_CONTEXT_FIELDS)
         drift = {k: v for k, v in attrs.items() if k in fields}
         if "excluded_prefix" in drift:
             drift["excluded_prefix"] = drift["excluded_prefix"] or None
@@ -558,6 +567,7 @@ class NautobotDhcpDelegatedPrefixReservation(DhcpDelegatedPrefixReservation):
             excluded_prefix=attrs.get("excluded_prefix") or None,
             excluded_prefix_length=attrs.get("excluded_prefix_length"),
             description=attrs.get("description", ""),
+            client_classes=attrs.get("client_classes", []),
             **_context_kwargs(attrs),
         )
         return super().create(adapter, ids, attrs)
@@ -573,7 +583,8 @@ class NautobotDhcpDelegatedPrefixReservation(DhcpDelegatedPrefixReservation):
 
     def update(self, attrs: dict[str, Any]):
         fields = ("identifier_type", "duid", "mac_address", "hostname",
-                  "excluded_prefix", "excluded_prefix_length", "description", *_CONTEXT_FIELDS)
+                  "excluded_prefix", "excluded_prefix_length", "description",
+                  "client_classes", *_CONTEXT_FIELDS)
         drift = {k: v for k, v in attrs.items() if k in fields}
         if "excluded_prefix" in drift:
             drift["excluded_prefix"] = drift["excluded_prefix"] or None

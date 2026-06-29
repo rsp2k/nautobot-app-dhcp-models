@@ -53,6 +53,7 @@ class DhcpScope(DiffSyncModel):
         "interface_id",
         "reservations_in_subnet",
         "reservations_out_of_pool",
+        "require_client_classes",
         "user_context",
         "extra",
     )
@@ -77,6 +78,7 @@ class DhcpScope(DiffSyncModel):
     interface_id: str = ""
     reservations_in_subnet: bool | None = None
     reservations_out_of_pool: bool | None = None
+    require_client_classes: list[str] = []
     user_context: dict = {}
     extra: dict = {}
 
@@ -86,13 +88,14 @@ class DhcpPool(DiffSyncModel):
 
     _modelname = "dhcppool"
     _identifiers = ("server_name", "prefix", "start_address", "end_address")
-    _attributes = ("description", "user_context", "extra")
+    _attributes = ("description", "require_client_classes", "user_context", "extra")
 
     server_name: str
     prefix: str
     start_address: str
     end_address: str
     description: str = ""
+    require_client_classes: list[str] = []
     user_context: dict = {}
     extra: dict = {}
 
@@ -128,6 +131,7 @@ class DhcpReservation(DiffSyncModel):
         "hostname",
         "reservation_type",
         "description",
+        "client_classes",
         "user_context",
         "extra",
     )
@@ -142,6 +146,7 @@ class DhcpReservation(DiffSyncModel):
     hostname: str = ""
     reservation_type: str = "dhcp"
     description: str = ""
+    client_classes: list[str] = []
     user_context: dict = {}
     extra: dict = {}
 
@@ -155,7 +160,14 @@ class DhcpPrefixDelegationPool(DiffSyncModel):
 
     _modelname = "dhcpprefixdelegationpool"
     _identifiers = ("server_name", "prefix", "pd_prefix", "prefix_length", "delegated_length")
-    _attributes = ("excluded_prefix", "excluded_prefix_length", "description", "user_context", "extra")
+    _attributes = (
+        "excluded_prefix",
+        "excluded_prefix_length",
+        "description",
+        "require_client_classes",
+        "user_context",
+        "extra",
+    )
 
     server_name: str
     prefix: str  # the owning scope's CIDR
@@ -165,6 +177,7 @@ class DhcpPrefixDelegationPool(DiffSyncModel):
     excluded_prefix: str = ""
     excluded_prefix_length: int | None = None
     description: str = ""
+    require_client_classes: list[str] = []
     user_context: dict = {}
     extra: dict = {}
 
@@ -182,6 +195,7 @@ class DhcpDelegatedPrefixReservation(DiffSyncModel):
         "excluded_prefix",
         "excluded_prefix_length",
         "description",
+        "client_classes",
         "user_context",
         "extra",
     )
@@ -197,6 +211,7 @@ class DhcpDelegatedPrefixReservation(DiffSyncModel):
     excluded_prefix: str = ""
     excluded_prefix_length: int | None = None
     description: str = ""
+    client_classes: list[str] = []
     user_context: dict = {}
     extra: dict = {}
 

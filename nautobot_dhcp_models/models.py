@@ -420,6 +420,12 @@ class DHCPSharedNetwork(VendorContextMixin, BitemporalMixin, PrimaryModel):
     authoritative = models.BooleanField(null=True, blank=True)
     description = models.TextField(blank=True)
 
+    require_client_classes = models.JSONField(
+        blank=True,
+        default=list,
+        help_text="Classes to additionally evaluate (Kea require-client-classes / evaluate-additional-classes).",
+    )
+
     class Meta:
         if not BITEMPORAL_ENABLED:
             unique_together = [["server", "name"]]
@@ -595,6 +601,12 @@ class DHCPScope(VendorContextMixin, BitemporalMixin, PrimaryModel):
     )
     description = models.TextField(blank=True)
 
+    require_client_classes = models.JSONField(
+        blank=True,
+        default=list,
+        help_text="Classes to additionally evaluate (Kea require-client-classes / evaluate-additional-classes).",
+    )
+
     class Meta:
         if not BITEMPORAL_ENABLED:
             unique_together = [["server", "prefix"]]
@@ -655,6 +667,12 @@ class DHCPPool(VendorContextMixin, BitemporalMixin, PrimaryModel):
     family = models.PositiveSmallIntegerField(default=IPV4, editable=False, db_index=True)
     bootp_enabled = models.BooleanField(null=True, blank=True, help_text="Microsoft: BOOTP allowed in this range.")
     description = models.TextField(blank=True)
+
+    require_client_classes = models.JSONField(
+        blank=True,
+        default=list,
+        help_text="Classes to additionally evaluate (Kea require-client-classes / evaluate-additional-classes).",
+    )
 
     class Meta:
         if not BITEMPORAL_ENABLED:
@@ -768,6 +786,12 @@ class DHCPReservation(VendorContextMixin, BitemporalMixin, PrimaryModel):
     boot_file_name = models.CharField(max_length=CHARFIELD_MAX_LENGTH, blank=True)
     family = models.PositiveSmallIntegerField(default=IPV4, editable=False, db_index=True)
     description = models.TextField(blank=True)
+
+    client_classes = models.JSONField(
+        blank=True,
+        default=list,
+        help_text="Client classes assigned to this host (Kea reservation client-classes).",
+    )
 
     class Meta:
         if not BITEMPORAL_ENABLED:
@@ -1113,6 +1137,12 @@ class DHCPPrefixDelegationPool(VendorContextMixin, BitemporalMixin, PrimaryModel
     family = models.PositiveSmallIntegerField(default=IPV6, editable=False, db_index=True)
     description = models.TextField(blank=True)
 
+    require_client_classes = models.JSONField(
+        blank=True,
+        default=list,
+        help_text="Classes to additionally evaluate (Kea require-client-classes / evaluate-additional-classes).",
+    )
+
     class Meta:
         if not BITEMPORAL_ENABLED:
             unique_together = [["scope", "prefix", "prefix_length", "delegated_length"]]
@@ -1183,6 +1213,12 @@ class DHCPDelegatedPrefixReservation(VendorContextMixin, BitemporalMixin, Primar
     )
     family = models.PositiveSmallIntegerField(default=IPV6, editable=False, db_index=True)
     description = models.TextField(blank=True)
+
+    client_classes = models.JSONField(
+        blank=True,
+        default=list,
+        help_text="Client classes assigned to this host (Kea reservation client-classes).",
+    )
 
     class Meta:
         if not BITEMPORAL_ENABLED:

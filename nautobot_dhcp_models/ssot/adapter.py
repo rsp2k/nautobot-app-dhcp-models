@@ -113,6 +113,7 @@ class NautobotAdapter(Adapter):
                     interface_id=scope.interface_id,
                     reservations_in_subnet=scope.reservations_in_subnet,
                     reservations_out_of_pool=scope.reservations_out_of_pool,
+                    require_client_classes=list(scope.require_client_classes or []),
                     user_context=scope.user_context,
                     extra=scope.extra,
                 )
@@ -126,6 +127,7 @@ class NautobotAdapter(Adapter):
                     start_address=str(pool.start_address),
                     end_address=str(pool.end_address),
                     description=pool.description,
+                    require_client_classes=list(pool.require_client_classes or []),
                     user_context=pool.user_context,
                     extra=pool.extra,
                 )
@@ -157,6 +159,7 @@ class NautobotAdapter(Adapter):
                     hostname=res.hostname,
                     reservation_type=res.reservation_type,
                     description=res.description,
+                    client_classes=list(res.client_classes or []),
                     user_context=res.user_context,
                     extra=res.extra,
                 )
@@ -175,6 +178,7 @@ class NautobotAdapter(Adapter):
                     excluded_prefix=_excl(pdp.excluded_prefix),
                     excluded_prefix_length=pdp.excluded_prefix_length,
                     description=pdp.description,
+                    require_client_classes=list(pdp.require_client_classes or []),
                     user_context=pdp.user_context,
                     extra=pdp.extra,
                 )
@@ -196,6 +200,7 @@ class NautobotAdapter(Adapter):
                     excluded_prefix=_excl(dpr.excluded_prefix),
                     excluded_prefix_length=dpr.excluded_prefix_length,
                     description=dpr.description,
+                    client_classes=list(dpr.client_classes or []),
                     user_context=dpr.user_context,
                     extra=dpr.extra,
                 )
