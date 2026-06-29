@@ -81,6 +81,41 @@ class DHCPOptionDefinitionFilterSet(NautobotFilterSet):
         fields = "__all__"
 
 
+class DHCPRedundancyGroupFilterSet(NautobotFilterSet):
+    """Filter for DHCPRedundancyGroup."""
+
+    q = SearchFilter(
+        filter_predicates={
+            "name": "icontains",
+            "description": "icontains",
+        }
+    )
+
+    class Meta:
+        """Meta attributes for filter."""
+
+        model = models.DHCPRedundancyGroup
+        fields = "__all__"
+
+
+class DHCPRedundancyGroupMemberFilterSet(NautobotFilterSet):
+    """Filter for DHCPRedundancyGroupMember."""
+
+    q = SearchFilter(
+        filter_predicates={
+            "group__name": "icontains",
+            "server__name": "icontains",
+            "url": "icontains",
+        }
+    )
+
+    class Meta:
+        """Meta attributes for filter."""
+
+        model = models.DHCPRedundancyGroupMember
+        fields = "__all__"
+
+
 # ---------------------------------------------------------------------------
 # Bitemporal
 # ---------------------------------------------------------------------------

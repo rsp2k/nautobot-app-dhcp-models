@@ -57,6 +57,21 @@ class DHCPModelSmokeTests(TestCase):
         self.assertEqual(res.family, 4)
         self.assertIn("aa:bb:cc:dd:ee:01", str(res))
 
+    def test_redundancy_group_and_member(self):
+        grp = models.DHCPRedundancyGroup.objects.create(
+            name="failover-floor1", mode="hot-standby", mclt=3600, state_switch_interval=60
+        )
+        member = models.DHCPRedundancyGroupMember.objects.create(
+            group=grp, server=self.server, role="primary", url="https://ms01.example:647"
+        )
+        # A scope can be protected by the relationship.
+        self.scope.redundancy_group = grp
+        self.scope.save()
+        self.assertEqual(str(grp), "failover-floor1")
+        self.assertIn("primary", str(member))
+        self.assertEqual(self.scope.redundancy_group, grp)
+        self.assertIn(member, grp.members.all())
+
     def test_client_class(self):
         cc = models.DHCPClientClass.objects.create(
             server=self.server,

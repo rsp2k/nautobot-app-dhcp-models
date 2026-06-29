@@ -7,6 +7,8 @@ from nautobot_dhcp_models.api import views
 router = OrderedDefaultRouter()
 router.register("dhcp-servers", views.DHCPServerViewSet)
 router.register("dhcp-option-definitions", views.DHCPOptionDefinitionViewSet)
+router.register("dhcp-redundancy-groups", views.DHCPRedundancyGroupViewSet)
+router.register("dhcp-redundancy-group-members", views.DHCPRedundancyGroupMemberViewSet)
 router.register("dhcp-shared-networks", views.DHCPSharedNetworkViewSet)
 router.register("dhcp-scopes", views.DHCPScopeViewSet)
 router.register("dhcp-pools", views.DHCPPoolViewSet)

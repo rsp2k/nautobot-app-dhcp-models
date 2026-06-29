@@ -83,6 +83,34 @@ class DHCPOptionDefinitionSerializer(NautobotModelSerializer):
         fields = "__all__"
 
 
+class DHCPRedundancyGroupSerializer(NautobotModelSerializer):
+    """DHCPRedundancyGroup Serializer."""
+
+    url = serializers.HyperlinkedIdentityField(
+        view_name="plugins-api:nautobot_dhcp_models-api:dhcpredundancygroup-detail"
+    )
+
+    class Meta:
+        """Meta attributes."""
+
+        model = models.DHCPRedundancyGroup
+        fields = "__all__"
+
+
+class DHCPRedundancyGroupMemberSerializer(NautobotModelSerializer):
+    """DHCPRedundancyGroupMember Serializer."""
+
+    url = serializers.HyperlinkedIdentityField(
+        view_name="plugins-api:nautobot_dhcp_models-api:dhcpredundancygroupmember-detail"
+    )
+
+    class Meta:
+        """Meta attributes."""
+
+        model = models.DHCPRedundancyGroupMember
+        fields = "__all__"
+
+
 class DHCPSharedNetworkSerializer(BitemporalSerializerMixin):
     """DHCPSharedNetwork Serializer."""
 

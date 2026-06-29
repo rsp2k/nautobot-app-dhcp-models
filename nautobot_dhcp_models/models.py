@@ -40,6 +40,8 @@ from nautobot_dhcp_models.choices import (
     DHCPLeaseStateChoices,
     DHCPLeaseTypeChoices,
     DHCPOptionDataTypeChoices,
+    DHCPRedundancyModeChoices,
+    DHCPRedundancyRoleChoices,
     DHCPReservationTypeChoices,
     DHCPScopeStateChoices,
     DHCPVendorChoices,
@@ -223,6 +225,103 @@ class DHCPOptionDefinition(OrganizationalModel):
         return f"{self.space}/{self.code} ({self.name})"
 
 
+@extras_features(*COMMON_EXTRAS)
+class DHCPRedundancyGroup(PrimaryModel):
+    """A vendor-neutral DHCP server redundancy / failover relationship.
+
+    The shared abstraction over Microsoft DHCP Failover, ISC Kea High
+    Availability, and ISC dhcpd failover: a named relationship between two or
+    more servers (its members) that share a set of scopes, with a ``mode`` and
+    some protocol tuning. The tuning fields are vendor-specific and nullable --
+    each vendor's adapter populates only the subset it uses. Not bitemporal: like
+    ``DHCPServer`` it is declared/discovered infrastructure, not a per-subnet
+    fact, so FKs to it stay stable across scope amends.
+    """
+
+    natural_key_field_names = ("name",)
+
+    name = models.CharField(max_length=CHARFIELD_MAX_LENGTH, unique=True, help_text="Relationship name.")
+    mode = models.CharField(
+        max_length=16,
+        choices=DHCPRedundancyModeChoices,
+        default=DHCPRedundancyModeChoices.HOT_STANDBY,
+        db_index=True,
+    )
+    mclt = models.PositiveIntegerField(
+        null=True,
+        blank=True,
+        verbose_name="MCLT",
+        help_text="Max client lead time (seconds). Microsoft / ISC dhcpd.",
+    )
+    load_balance_percent = models.PositiveSmallIntegerField(
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(0), MaxValueValidator(100)],
+        help_text="Primary server's share in load-balance mode (percent). Microsoft / ISC dhcpd split.",
+    )
+    max_response_delay = models.PositiveIntegerField(
+        null=True,
+        blank=True,
+        help_text="Max peer response delay before failover (ms). Kea / ISC dhcpd.",
+    )
+    max_unacked_clients = models.PositiveIntegerField(
+        null=True,
+        blank=True,
+        help_text="Unacked clients tolerated before declaring the peer down. Kea / ISC dhcpd.",
+    )
+    heartbeat_delay = models.PositiveIntegerField(
+        null=True,
+        blank=True,
+        help_text="Heartbeat interval (ms). Kea.",
+    )
+    state_switch_interval = models.PositiveIntegerField(
+        null=True,
+        blank=True,
+        help_text="Auto state-switchover interval (seconds). Microsoft.",
+    )
+    enabled = models.BooleanField(default=True)
+    description = models.TextField(blank=True)
+
+    class Meta:
+        verbose_name = "DHCP Redundancy Group"
+        verbose_name_plural = "DHCP Redundancy Groups"
+        ordering = ("name",)
+
+    def __str__(self):
+        return self.name
+
+
+@extras_features(*COMMON_EXTRAS)
+class DHCPRedundancyGroupMember(PrimaryModel):
+    """One server's participation (role + peer endpoint) in a redundancy group."""
+
+    natural_key_field_names = ("group", "server")
+
+    group = models.ForeignKey(to=DHCPRedundancyGroup, on_delete=models.CASCADE, related_name="members")
+    server = models.ForeignKey(to=DHCPServer, on_delete=models.PROTECT, related_name="redundancy_memberships")
+    role = models.CharField(
+        max_length=16,
+        choices=DHCPRedundancyRoleChoices,
+        default=DHCPRedundancyRoleChoices.PRIMARY,
+        db_index=True,
+    )
+    url = models.CharField(
+        max_length=CHARFIELD_MAX_LENGTH,
+        blank=True,
+        help_text="Peer communication endpoint (Kea 'url' / partner address:port).",
+    )
+    description = models.TextField(blank=True)
+
+    class Meta:
+        verbose_name = "DHCP Redundancy Group Member"
+        verbose_name_plural = "DHCP Redundancy Group Members"
+        ordering = ("group", "server")
+        unique_together = [["group", "server"]]
+
+    def __str__(self):
+        return f"{self.server} ({self.role}) in {self.group}"
+
+
 # ---------------------------------------------------------------------------
 # Bitemporal config models
 # ---------------------------------------------------------------------------
@@ -325,6 +424,14 @@ class DHCPScope(BitemporalMixin, PrimaryModel):
         null=True,
         blank=True,
         related_name="scopes",
+    )
+    redundancy_group = models.ForeignKey(
+        to="DHCPRedundancyGroup",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="scopes",
+        help_text="Failover / HA relationship protecting this scope.",
     )
     name = models.CharField(max_length=CHARFIELD_MAX_LENGTH, blank=True, help_text="Vendor scope name.")
     state = models.CharField(

@@ -16,6 +16,8 @@ from nautobot_dhcp_models.api.serializers import (
     DHCPOptionSerializer,
     DHCPPoolSerializer,
     DHCPPrefixDelegationPoolSerializer,
+    DHCPRedundancyGroupMemberSerializer,
+    DHCPRedundancyGroupSerializer,
     DHCPReservationSerializer,
     DHCPScopeSerializer,
     DHCPServerSerializer,
@@ -31,6 +33,8 @@ from nautobot_dhcp_models.filters import (
     DHCPOptionFilterSet,
     DHCPPoolFilterSet,
     DHCPPrefixDelegationPoolFilterSet,
+    DHCPRedundancyGroupFilterSet,
+    DHCPRedundancyGroupMemberFilterSet,
     DHCPReservationFilterSet,
     DHCPScopeFilterSet,
     DHCPServerFilterSet,
@@ -45,6 +49,8 @@ from nautobot_dhcp_models.models import (
     DHCPOptionDefinition,
     DHCPPool,
     DHCPPrefixDelegationPool,
+    DHCPRedundancyGroup,
+    DHCPRedundancyGroupMember,
     DHCPReservation,
     DHCPScope,
     DHCPServer,
@@ -114,6 +120,24 @@ class DHCPOptionDefinitionViewSet(NautobotModelViewSet):
     queryset = DHCPOptionDefinition.objects.all()
     serializer_class = DHCPOptionDefinitionSerializer
     filterset_class = DHCPOptionDefinitionFilterSet
+    lookup_field = "pk"
+
+
+class DHCPRedundancyGroupViewSet(NautobotModelViewSet):
+    """DHCPRedundancyGroup API ViewSet."""
+
+    queryset = DHCPRedundancyGroup.objects.all()
+    serializer_class = DHCPRedundancyGroupSerializer
+    filterset_class = DHCPRedundancyGroupFilterSet
+    lookup_field = "pk"
+
+
+class DHCPRedundancyGroupMemberViewSet(NautobotModelViewSet):
+    """DHCPRedundancyGroupMember API ViewSet."""
+
+    queryset = DHCPRedundancyGroupMember.objects.all()
+    serializer_class = DHCPRedundancyGroupMemberSerializer
+    filterset_class = DHCPRedundancyGroupMemberFilterSet
     lookup_field = "pk"
 
 

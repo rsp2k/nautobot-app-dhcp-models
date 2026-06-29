@@ -12,6 +12,8 @@ router = NautobotUIViewSetRouter()
 
 router.register("dhcp-servers", views.DHCPServerUIViewSet)
 router.register("dhcp-option-definitions", views.DHCPOptionDefinitionUIViewSet)
+router.register("dhcp-redundancy-groups", views.DHCPRedundancyGroupUIViewSet)
+router.register("dhcp-redundancy-group-members", views.DHCPRedundancyGroupMemberUIViewSet)
 router.register("dhcp-shared-networks", views.DHCPSharedNetworkUIViewSet)
 router.register("dhcp-scopes", views.DHCPScopeUIViewSet)
 router.register("dhcp-pools", views.DHCPPoolUIViewSet)

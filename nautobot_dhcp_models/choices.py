@@ -220,6 +220,45 @@ class DHCPAllocatorChoices(ChoiceSet):
     )
 
 
+class DHCPRedundancyModeChoices(ChoiceSet):
+    """Vendor-neutral DHCP server redundancy mode.
+
+    The shared modes across Microsoft DHCP Failover (load-balance / hot-standby),
+    ISC Kea High Availability (load-balancing / hot-standby / passive-backup), and
+    ISC dhcpd failover.
+    """
+
+    LOAD_BALANCE = "load-balance"
+    HOT_STANDBY = "hot-standby"
+    PASSIVE_BACKUP = "passive-backup"
+
+    CHOICES = (
+        (LOAD_BALANCE, "Load balancing (active/active)"),
+        (HOT_STANDBY, "Hot standby (active/passive)"),
+        (PASSIVE_BACKUP, "Passive backup"),
+    )
+
+
+class DHCPRedundancyRoleChoices(ChoiceSet):
+    """A server's role within a redundancy relationship.
+
+    Microsoft/ISC dhcpd use primary/secondary; Kea HA adds standby and backup
+    roles (hot-standby and passive-backup modes).
+    """
+
+    PRIMARY = "primary"
+    SECONDARY = "secondary"
+    STANDBY = "standby"
+    BACKUP = "backup"
+
+    CHOICES = (
+        (PRIMARY, "Primary"),
+        (SECONDARY, "Secondary"),
+        (STANDBY, "Standby"),
+        (BACKUP, "Backup"),
+    )
+
+
 class DHCPLeaseStateChoices(ChoiceSet):
     """Lease lifecycle state.
 

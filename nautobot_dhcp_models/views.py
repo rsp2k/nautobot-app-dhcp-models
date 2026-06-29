@@ -17,6 +17,8 @@ from nautobot_dhcp_models.api.serializers import (
     DHCPOptionSerializer,
     DHCPPoolSerializer,
     DHCPPrefixDelegationPoolSerializer,
+    DHCPRedundancyGroupMemberSerializer,
+    DHCPRedundancyGroupSerializer,
     DHCPReservationSerializer,
     DHCPScopeSerializer,
     DHCPServerSerializer,
@@ -31,6 +33,8 @@ from nautobot_dhcp_models.filters import (
     DHCPOptionFilterSet,
     DHCPPoolFilterSet,
     DHCPPrefixDelegationPoolFilterSet,
+    DHCPRedundancyGroupFilterSet,
+    DHCPRedundancyGroupMemberFilterSet,
     DHCPReservationFilterSet,
     DHCPScopeFilterSet,
     DHCPServerFilterSet,
@@ -61,6 +65,12 @@ from nautobot_dhcp_models.forms import (
     DHCPPrefixDelegationPoolBulkEditForm,
     DHCPPrefixDelegationPoolFilterForm,
     DHCPPrefixDelegationPoolForm,
+    DHCPRedundancyGroupBulkEditForm,
+    DHCPRedundancyGroupFilterForm,
+    DHCPRedundancyGroupForm,
+    DHCPRedundancyGroupMemberBulkEditForm,
+    DHCPRedundancyGroupMemberFilterForm,
+    DHCPRedundancyGroupMemberForm,
     DHCPReservationBulkEditForm,
     DHCPReservationFilterForm,
     DHCPReservationForm,
@@ -83,6 +93,8 @@ from nautobot_dhcp_models.models import (
     DHCPOptionDefinition,
     DHCPPool,
     DHCPPrefixDelegationPool,
+    DHCPRedundancyGroup,
+    DHCPRedundancyGroupMember,
     DHCPReservation,
     DHCPScope,
     DHCPServer,
@@ -97,6 +109,8 @@ from nautobot_dhcp_models.tables import (
     DHCPOptionTable,
     DHCPPoolTable,
     DHCPPrefixDelegationPoolTable,
+    DHCPRedundancyGroupMemberTable,
+    DHCPRedundancyGroupTable,
     DHCPReservationTable,
     DHCPScopeTable,
     DHCPServerTable,
@@ -187,6 +201,68 @@ class DHCPOptionDefinitionUIViewSet(views.NautobotUIViewSet):
                 table_title="Values Using This Option",
                 table_class=DHCPOptionTable,
                 table_filter="option_definition",
+            ),
+        ),
+    )
+
+
+class DHCPRedundancyGroupUIViewSet(views.NautobotUIViewSet):
+    """DHCPRedundancyGroup UI ViewSet."""
+
+    form_class = DHCPRedundancyGroupForm
+    bulk_update_form_class = DHCPRedundancyGroupBulkEditForm
+    filterset_class = DHCPRedundancyGroupFilterSet
+    filterset_form_class = DHCPRedundancyGroupFilterForm
+    serializer_class = DHCPRedundancyGroupSerializer
+    lookup_field = "pk"
+    queryset = DHCPRedundancyGroup.objects.all()
+    table_class = DHCPRedundancyGroupTable
+    object_detail_content = ObjectDetailContent(
+        panels=(
+            ObjectFieldsPanel(
+                section=SectionChoices.LEFT_HALF,
+                weight=100,
+                fields="__all__",
+                exclude_fields=_BITEMPORAL_EXCLUDE,
+                ignore_nonexistent_fields=True,
+            ),
+            ObjectsTablePanel(
+                section=SectionChoices.FULL_WIDTH,
+                weight=200,
+                table_title="Members",
+                table_class=DHCPRedundancyGroupMemberTable,
+                table_filter="group",
+            ),
+            ObjectsTablePanel(
+                section=SectionChoices.FULL_WIDTH,
+                weight=300,
+                table_title="Protected Scopes",
+                table_class=DHCPScopeTable,
+                table_filter="redundancy_group",
+            ),
+        ),
+    )
+
+
+class DHCPRedundancyGroupMemberUIViewSet(views.NautobotUIViewSet):
+    """DHCPRedundancyGroupMember UI ViewSet."""
+
+    form_class = DHCPRedundancyGroupMemberForm
+    bulk_update_form_class = DHCPRedundancyGroupMemberBulkEditForm
+    filterset_class = DHCPRedundancyGroupMemberFilterSet
+    filterset_form_class = DHCPRedundancyGroupMemberFilterForm
+    serializer_class = DHCPRedundancyGroupMemberSerializer
+    lookup_field = "pk"
+    queryset = DHCPRedundancyGroupMember.objects.all()
+    table_class = DHCPRedundancyGroupMemberTable
+    object_detail_content = ObjectDetailContent(
+        panels=(
+            ObjectFieldsPanel(
+                section=SectionChoices.LEFT_HALF,
+                weight=100,
+                fields="__all__",
+                exclude_fields=_BITEMPORAL_EXCLUDE,
+                ignore_nonexistent_fields=True,
             ),
         ),
     )

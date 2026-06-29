@@ -13,6 +13,8 @@ from nautobot_dhcp_models.tests import setup_dhcp_fixtures
 ALL_MODELS = [
     "dhcpserver",
     "dhcpoptiondefinition",
+    "dhcpredundancygroup",
+    "dhcpredundancygroupmember",
     "dhcpsharednetwork",
     "dhcpscope",
     "dhcppool",
@@ -64,6 +66,8 @@ class UISmokeTests(TestCase):
             "dhcpoption",
             "dhcpprefixdelegationpool",
             "dhcpdelegatedprefixreservation",
+            "dhcpredundancygroup",
+            "dhcpredundancygroupmember",
         ]:
             url = reverse(f"plugins-api:nautobot_dhcp_models-api:{basename}-list")
             with self.subTest(api=url):

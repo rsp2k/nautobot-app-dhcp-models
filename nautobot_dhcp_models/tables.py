@@ -78,6 +78,73 @@ class DHCPOptionDefinitionTable(BaseTable):
         )
 
 
+class DHCPRedundancyGroupTable(BaseTable):
+    """Table for DHCPRedundancyGroup list view."""
+
+    pk = ToggleColumn()
+    name = tables.Column(linkify=True)
+    actions = ButtonsColumn(
+        models.DHCPRedundancyGroup,
+        buttons=("changelog", "edit", "delete"),
+    )
+
+    class Meta(BaseTable.Meta):
+        """Meta attributes."""
+
+        model = models.DHCPRedundancyGroup
+        fields = (
+            "pk",
+            "name",
+            "mode",
+            "mclt",
+            "load_balance_percent",
+            "enabled",
+            "actions",
+        )
+        default_columns = (
+            "pk",
+            "name",
+            "mode",
+            "enabled",
+            "actions",
+        )
+
+
+class DHCPRedundancyGroupMemberTable(BaseTable):
+    """Table for DHCPRedundancyGroupMember list view."""
+
+    pk = ToggleColumn()
+    member = tables.Column(accessor="server", verbose_name="Member", linkify=True)
+    group = tables.Column(linkify=True)
+    server = tables.Column(linkify=True)
+    actions = ButtonsColumn(
+        models.DHCPRedundancyGroupMember,
+        buttons=("changelog", "edit", "delete"),
+    )
+
+    class Meta(BaseTable.Meta):
+        """Meta attributes."""
+
+        model = models.DHCPRedundancyGroupMember
+        fields = (
+            "pk",
+            "member",
+            "group",
+            "server",
+            "role",
+            "url",
+            "actions",
+        )
+        default_columns = (
+            "pk",
+            "group",
+            "server",
+            "role",
+            "url",
+            "actions",
+        )
+
+
 class DHCPSharedNetworkTable(BaseTable):
     """Table for DHCPSharedNetwork list view."""
 

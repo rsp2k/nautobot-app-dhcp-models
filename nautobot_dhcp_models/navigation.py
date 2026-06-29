@@ -23,6 +23,18 @@ menu_items = (
                         weight=100,
                         permissions=["nautobot_dhcp_models.view_dhcpserver"],
                     ),
+                    NavMenuItem(
+                        link="plugins:nautobot_dhcp_models:dhcpredundancygroup_list",
+                        name="Redundancy Groups",
+                        weight=200,
+                        permissions=["nautobot_dhcp_models.view_dhcpredundancygroup"],
+                    ),
+                    NavMenuItem(
+                        link="plugins:nautobot_dhcp_models:dhcpredundancygroupmember_list",
+                        name="Redundancy Members",
+                        weight=300,
+                        permissions=["nautobot_dhcp_models.view_dhcpredundancygroupmember"],
+                    ),
                 ),
             ),
             NavMenuGroup(

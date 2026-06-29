@@ -12,6 +12,7 @@ from nautobot.apps.forms import (
 from nautobot_dhcp_models import models
 from nautobot_dhcp_models.bitemporal import BITEMPORAL_ENABLED
 from nautobot_dhcp_models.choices import (
+    DHCPRedundancyModeChoices,
     DHCPScopeStateChoices,
     DHCPVendorChoices,
 )
@@ -121,6 +122,119 @@ class DHCPOptionDefinitionFilterForm(NautobotFilterForm):
         "q",
         "name",
         "space",
+    ]
+
+
+# ---------------------------------------------------------------------------
+# DHCPRedundancyGroup
+# ---------------------------------------------------------------------------
+
+
+class DHCPRedundancyGroupForm(NautobotModelForm):
+    """DHCPRedundancyGroup creation/edit form."""
+
+    class Meta:
+        """Meta attributes."""
+
+        model = models.DHCPRedundancyGroup
+        fields = "__all__"
+
+
+class DHCPRedundancyGroupBulkEditForm(TagsBulkEditFormMixin, NautobotBulkEditForm):
+    """DHCPRedundancyGroup bulk edit form."""
+
+    pk = forms.ModelMultipleChoiceField(
+        queryset=models.DHCPRedundancyGroup.objects.all(), widget=forms.MultipleHiddenInput
+    )
+    description = forms.CharField(required=False)
+
+    class Meta:
+        """Meta attributes."""
+
+        nullable_fields = [
+            "description",
+        ]
+
+
+class DHCPRedundancyGroupFilterForm(NautobotFilterForm):
+    """Filter form to filter searches."""
+
+    q = forms.CharField(
+        required=False,
+        label="Search",
+        help_text="Search within Name and Description.",
+    )
+    name = forms.CharField(required=False, label="Name")
+    mode = forms.ChoiceField(
+        required=False,
+        choices=[("", "---------")] + list(DHCPRedundancyModeChoices.CHOICES),
+        label="Mode",
+    )
+    model = models.DHCPRedundancyGroup
+    fields = [
+        "q",
+        "name",
+        "mode",
+    ]
+
+
+# ---------------------------------------------------------------------------
+# DHCPRedundancyGroupMember
+# ---------------------------------------------------------------------------
+
+
+class DHCPRedundancyGroupMemberForm(NautobotModelForm):
+    """DHCPRedundancyGroupMember creation/edit form."""
+
+    group = DynamicModelChoiceField(queryset=models.DHCPRedundancyGroup.objects.all(), label="Redundancy group")
+    server = DynamicModelChoiceField(queryset=models.DHCPServer.objects.all(), label="Server")
+
+    class Meta:
+        """Meta attributes."""
+
+        model = models.DHCPRedundancyGroupMember
+        fields = "__all__"
+
+
+class DHCPRedundancyGroupMemberBulkEditForm(TagsBulkEditFormMixin, NautobotBulkEditForm):
+    """DHCPRedundancyGroupMember bulk edit form."""
+
+    pk = forms.ModelMultipleChoiceField(
+        queryset=models.DHCPRedundancyGroupMember.objects.all(), widget=forms.MultipleHiddenInput
+    )
+    description = forms.CharField(required=False)
+
+    class Meta:
+        """Meta attributes."""
+
+        nullable_fields = [
+            "description",
+        ]
+
+
+class DHCPRedundancyGroupMemberFilterForm(NautobotFilterForm):
+    """Filter form to filter searches."""
+
+    q = forms.CharField(
+        required=False,
+        label="Search",
+        help_text="Search within Group, Server, and URL.",
+    )
+    group = DynamicModelChoiceField(
+        queryset=models.DHCPRedundancyGroup.objects.all(),
+        required=False,
+        label="Redundancy group",
+    )
+    server = DynamicModelChoiceField(
+        queryset=models.DHCPServer.objects.all(),
+        required=False,
+        label="Server",
+    )
+    model = models.DHCPRedundancyGroupMember
+    fields = [
+        "q",
+        "group",
+        "server",
     ]
 
 
