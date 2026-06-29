@@ -119,6 +119,17 @@ class DhcpScope(DiffSyncModel):
         "reservations_in_subnet",
         "reservations_out_of_pool",
         "require_client_classes",
+        "ddns_send_updates",
+        "ddns_override_client_update",
+        "ddns_override_no_update",
+        "ddns_qualifying_suffix",
+        "ddns_generated_prefix",
+        "ddns_replace_client_name",
+        "ddns_conflict_resolution_mode",
+        "ddns_update_on_renew",
+        "ddns_ttl_percent",
+        "hostname_char_set",
+        "hostname_char_replacement",
         "user_context",
         "extra",
     )
@@ -145,6 +156,19 @@ class DhcpScope(DiffSyncModel):
     reservations_in_subnet: bool | None = None
     reservations_out_of_pool: bool | None = None
     require_client_classes: list[str] = []
+    # DNS dynamic-update settings (Kea ddns-* / hostname-char-*). Neutral defaults
+    # so an IPv4/MS scope that never sets them produces no diff churn.
+    ddns_send_updates: bool | None = None
+    ddns_override_client_update: bool | None = None
+    ddns_override_no_update: bool | None = None
+    ddns_qualifying_suffix: str = ""
+    ddns_generated_prefix: str = ""
+    ddns_replace_client_name: str = ""
+    ddns_conflict_resolution_mode: str = ""
+    ddns_update_on_renew: bool | None = None
+    ddns_ttl_percent: float | None = None
+    hostname_char_set: str = ""
+    hostname_char_replacement: str = ""
     user_context: dict = {}
     extra: dict = {}
 

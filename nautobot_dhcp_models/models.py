@@ -612,6 +612,27 @@ class DHCPScope(VendorContextMixin, BitemporalMixin, PrimaryModel):
         choices=DHCPDdnsConflictModeChoices,
         blank=True,
     )
+    ddns_update_on_renew = models.BooleanField(
+        null=True,
+        blank=True,
+        help_text="Re-send a DNS update on each lease renewal (Kea 'ddns-update-on-renew').",
+    )
+    ddns_ttl_percent = models.FloatField(
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(0)],
+        help_text="DNS record TTL as a fraction of the lease lifetime (Kea 'ddns-ttl-percent', e.g. 0.33).",
+    )
+    hostname_char_set = models.CharField(
+        max_length=CHARFIELD_MAX_LENGTH,
+        blank=True,
+        help_text="Regex of characters to scrub from a client hostname (Kea 'hostname-char-set').",
+    )
+    hostname_char_replacement = models.CharField(
+        max_length=CHARFIELD_MAX_LENGTH,
+        blank=True,
+        help_text="Replacement for scrubbed hostname characters (Kea 'hostname-char-replacement').",
+    )
     tenant = models.ForeignKey(
         to="tenancy.Tenant",
         on_delete=models.PROTECT,
