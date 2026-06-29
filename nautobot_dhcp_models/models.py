@@ -200,6 +200,38 @@ class DHCPServer(VendorContextMixin, PrimaryModel):
     )
     match_client_id_default = models.BooleanField(null=True, blank=True)
     authoritative_default = models.BooleanField(null=True, blank=True)
+    # Daemon-level settings promoted from the config blob for queryability + diffing.
+    # Vendor-neutral: every DHCP server has a DNS-update target, a set of serviced
+    # interfaces, and an order in which it matches client identifiers to reservations.
+    # Kea-specific tuning with no cross-vendor analog (lease/host DB backends,
+    # expired-leases-processing, multi-threading, hooks) stays in the ``extra``
+    # passthrough, which already round-trips it losslessly.
+    ddns_enabled = models.BooleanField(
+        null=True,
+        blank=True,
+        help_text="Server performs dynamic DNS updates (Kea dhcp-ddns enable-updates).",
+    )
+    ddns_server_ip = models.CharField(
+        max_length=CHARFIELD_MAX_LENGTH,
+        blank=True,
+        help_text="Address of the DNS-update server the per-scope ddns_* updates are sent to (Kea dhcp-ddns server-ip).",
+    )
+    ddns_server_port = models.PositiveIntegerField(
+        null=True,
+        blank=True,
+        validators=[MaxValueValidator(65535)],
+        help_text="Port of the DNS-update server (Kea dhcp-ddns server-port).",
+    )
+    listen_interfaces = models.JSONField(
+        blank=True,
+        default=list,
+        help_text="Interfaces the daemon services (Kea interfaces-config interfaces).",
+    )
+    host_identifier_priority = models.JSONField(
+        blank=True,
+        default=list,
+        help_text="Ordered identifier types used to match host reservations (Kea host-reservation-identifiers).",
+    )
     description = models.TextField(blank=True)
 
     class Meta:

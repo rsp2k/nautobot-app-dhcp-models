@@ -16,11 +16,26 @@ class DhcpServer(DiffSyncModel):
 
     _modelname = "dhcpserver"
     _identifiers = ("name",)
-    _attributes = ("vendor", "ad_authorized", "user_context", "extra")
+    _attributes = (
+        "vendor",
+        "ad_authorized",
+        "ddns_enabled",
+        "ddns_server_ip",
+        "ddns_server_port",
+        "listen_interfaces",
+        "host_identifier_priority",
+        "user_context",
+        "extra",
+    )
 
     name: str
     vendor: str = "other"
     ad_authorized: bool | None = None
+    ddns_enabled: bool | None = None
+    ddns_server_ip: str = ""
+    ddns_server_port: int | None = None
+    listen_interfaces: list[str] = []
+    host_identifier_priority: list[str] = []
     user_context: dict = {}
     extra: dict = {}
 

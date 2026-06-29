@@ -90,6 +90,11 @@ class NautobotAdapter(Adapter):
                     name=server.name,
                     vendor=server.vendor,
                     ad_authorized=server.ad_authorized,
+                    ddns_enabled=server.ddns_enabled,
+                    ddns_server_ip=server.ddns_server_ip,
+                    ddns_server_port=server.ddns_server_port,
+                    listen_interfaces=list(server.listen_interfaces or []),
+                    host_identifier_priority=list(server.host_identifier_priority or []),
                     user_context=server.user_context,
                     extra=server.extra,
                 )

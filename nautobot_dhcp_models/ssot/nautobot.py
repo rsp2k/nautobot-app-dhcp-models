@@ -93,6 +93,15 @@ _SHAREDNET_FIELDS = (
     "extra",
 )
 
+# Daemon-level server settings promoted from the config blob (see DHCPServer model).
+_SERVER_DAEMON_FIELDS = (
+    "ddns_enabled",
+    "ddns_server_ip",
+    "ddns_server_port",
+    "listen_interfaces",
+    "host_identifier_priority",
+)
+
 # The two vendor-context escape-hatch fields, carried on every config model.
 _CONTEXT_FIELDS = ("user_context", "extra")
 
@@ -253,6 +262,7 @@ class NautobotDhcpServer(DhcpServer):
                 "vendor": attrs.get("vendor", "other"),
                 "ad_authorized": attrs.get("ad_authorized"),
                 "status": status,
+                **{f: attrs[f] for f in _SERVER_DAEMON_FIELDS if f in attrs},
                 **_context_kwargs(attrs),
             },
         )
@@ -261,8 +271,9 @@ class NautobotDhcpServer(DhcpServer):
     def update(self, attrs: dict[str, Any]):
         from nautobot_dhcp_models.models import DHCPServer
 
+        fields = ("vendor", "ad_authorized", *_SERVER_DAEMON_FIELDS, *_CONTEXT_FIELDS)
         DHCPServer.objects.filter(name=self.name).update(
-            **{k: v for k, v in attrs.items() if k in ("vendor", "ad_authorized", *_CONTEXT_FIELDS)}
+            **{k: v for k, v in attrs.items() if k in fields}
         )
         return super().update(attrs)
 
