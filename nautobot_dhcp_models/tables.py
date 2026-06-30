@@ -195,7 +195,14 @@ class DHCPScopeTable(BaseTable):
     """Table for DHCPScope list view."""
 
     pk = ToggleColumn()
-    scope = tables.Column(accessor="prefix", verbose_name="Scope", linkify=True)
+    # Show the prefix CIDR as the label, but link to the scope's OWN detail page --
+    # linkify=True here would follow the accessed Prefix object to /ipam/prefixes/...
+    # (same as the prefix column), leaving no way to open the scope itself.
+    scope = tables.Column(
+        accessor="prefix",
+        verbose_name="Scope",
+        linkify=lambda record: record.get_absolute_url(),
+    )
     server = tables.Column(linkify=True)
     prefix = tables.Column(linkify=True)
     utilization = tables.TemplateColumn(
@@ -238,7 +245,11 @@ class DHCPPoolTable(BaseTable):
     """Table for DHCPPool list view."""
 
     pk = ToggleColumn()
-    pool = tables.Column(accessor="start_address", verbose_name="Pool", linkify=True)
+    pool = tables.Column(
+        accessor="start_address",
+        verbose_name="Pool",
+        linkify=lambda record: record.get_absolute_url(),
+    )
     scope = tables.Column(linkify=True)
     client_class = tables.Column(linkify=True)
     actions = ButtonsColumn(
@@ -274,7 +285,11 @@ class DHCPExclusionTable(BaseTable):
     """Table for DHCPExclusion list view."""
 
     pk = ToggleColumn()
-    exclusion = tables.Column(accessor="start_address", verbose_name="Exclusion", linkify=True)
+    exclusion = tables.Column(
+        accessor="start_address",
+        verbose_name="Exclusion",
+        linkify=lambda record: record.get_absolute_url(),
+    )
     scope = tables.Column(linkify=True)
     actions = ButtonsColumn(
         models.DHCPExclusion,
@@ -307,7 +322,11 @@ class DHCPReservationTable(BaseTable):
     """Table for DHCPReservation list view."""
 
     pk = ToggleColumn()
-    reservation = tables.Column(accessor="ip_address", verbose_name="Reservation", linkify=True)
+    reservation = tables.Column(
+        accessor="ip_address",
+        verbose_name="Reservation",
+        linkify=lambda record: record.get_absolute_url(),
+    )
     scope = tables.Column(linkify=True)
     ip_address = tables.Column(linkify=True)
     actions = ButtonsColumn(
@@ -343,7 +362,11 @@ class DHCPPrefixDelegationPoolTable(BaseTable):
     """Table for DHCPPrefixDelegationPool list view."""
 
     pk = ToggleColumn()
-    pd_pool = tables.Column(accessor="prefix", verbose_name="PD Pool", linkify=True)
+    pd_pool = tables.Column(
+        accessor="prefix",
+        verbose_name="PD Pool",
+        linkify=lambda record: record.get_absolute_url(),
+    )
     scope = tables.Column(linkify=True)
     client_class = tables.Column(linkify=True)
     actions = ButtonsColumn(
@@ -381,7 +404,11 @@ class DHCPDelegatedPrefixReservationTable(BaseTable):
     """Table for DHCPDelegatedPrefixReservation list view."""
 
     pk = ToggleColumn()
-    reservation = tables.Column(accessor="delegated_prefix", verbose_name="Reservation", linkify=True)
+    reservation = tables.Column(
+        accessor="delegated_prefix",
+        verbose_name="Reservation",
+        linkify=lambda record: record.get_absolute_url(),
+    )
     scope = tables.Column(linkify=True)
     actions = ButtonsColumn(
         models.DHCPDelegatedPrefixReservation,
@@ -485,7 +512,11 @@ class DHCPLeaseTable(BaseTable):
     """Table for DHCPLease list view."""
 
     pk = ToggleColumn()
-    lease = tables.Column(accessor="ip_address", verbose_name="Lease", linkify=True)
+    lease = tables.Column(
+        accessor="ip_address",
+        verbose_name="Lease",
+        linkify=lambda record: record.get_absolute_url(),
+    )
     scope = tables.Column(linkify=True)
     # The IP links to its IPAM record when IPAM tracks the address.
     ip_address = tables.TemplateColumn(template_code=LEASE_IPAM_LINK, verbose_name="IP Address")
