@@ -38,19 +38,23 @@
       <div class="panel-body" style="display:grid;grid-template-columns:1fr auto 1fr;gap:1rem;align-items:center">
         <div style="text-align:right">
           <div style="opacity:.6;font-size:.85em">BEFORE</div>
+          <span class="mdi mdi-server-network text-muted" title="DHCP Server"></span>
           <a href="{{ server_a.get_absolute_url }}"><code>{{ server_a.name }}</code></a>
           <div style="opacity:.6;font-size:.85em">{{ server_a.vendor }}</div>
         </div>
         <div style="font-size:1.6em;opacity:.6">→</div>
         <div>
           <div style="opacity:.6;font-size:.85em">AFTER</div>
+          <span class="mdi mdi-server-network text-muted" title="DHCP Server"></span>
           <a href="{{ server_b.get_absolute_url }}"><code>{{ server_b.name }}</code></a>
           <div style="opacity:.6;font-size:.85em">{{ server_b.vendor }}</div>
         </div>
       </div>
       <div class="panel-footer text-muted">
+        <span class="mdi mdi-history" title="recording-time anchor"></span>
         {% if as_of %}anchored at recording-time <code>{{ as_of }}</code>{% else %}current beliefs{% endif %}
-        {% if not diff.has_drift %}- <strong style="color:#5cb85c">configs match</strong>{% endif %}
+        {% if not diff.has_drift %}- <span class="mdi mdi-check-circle" style="color:#5cb85c" title="Configs match"></span>
+        <strong style="color:#5cb85c">configs match</strong>{% endif %}
       </div>
     </div>
 
@@ -81,7 +85,7 @@
             <thead><tr><th style="width:18%">field</th><th>{{ server_a.name }}</th><th>{{ server_b.name }}</th></tr></thead>
             <tbody>
               {% for field, before, after in change.rows %}
-                <tr><th>{{ field }}</th><td><code>{{ before }}</code></td><td><code>{{ after }}</code></td></tr>
+                <tr><th>{{ field }}</th><td><code>{{ before }}</code></td><td class="warning"><code>{{ after }}</code></td></tr>
               {% endfor %}
             </tbody>
           </table>
@@ -98,7 +102,7 @@
         <thead><tr><th>Subnet</th><th>Lease</th><th>Pools</th><th>Reservations</th><th>Options</th></tr></thead>
         <tbody>
           {% for s in diff.added %}
-          <tr><td><code>{{ s.prefix }}</code></td><td>{{ s.default_lease_time }}</td>
+          <tr class="success"><td><code>{{ s.prefix }}</code></td><td>{{ s.default_lease_time }}</td>
               <td>{{ s.pools|length }}</td><td>{{ s.reservations|length }}</td><td>{{ s.options|length }}</td></tr>
           {% endfor %}
         </tbody>
@@ -114,7 +118,7 @@
         <thead><tr><th>Subnet</th><th>Lease</th><th>Pools</th><th>Reservations</th><th>Options</th></tr></thead>
         <tbody>
           {% for s in diff.removed %}
-          <tr><td><code>{{ s.prefix }}</code></td><td>{{ s.default_lease_time }}</td>
+          <tr class="danger"><td><code>{{ s.prefix }}</code></td><td>{{ s.default_lease_time }}</td>
               <td>{{ s.pools|length }}</td><td>{{ s.reservations|length }}</td><td>{{ s.options|length }}</td></tr>
           {% endfor %}
         </tbody>
@@ -128,9 +132,9 @@
       <div class="panel-heading"><strong>Server-level options</strong></div>
       <div class="panel-body">
         <p>Only on <code>{{ server_a.name }}</code>:
-          {% for code, value in diff.server_options_only_a %}<span class="label label-default">{{ code }}={{ value }}</span> {% empty %}-{% endfor %}</p>
+          {% for code, value in diff.server_options_only_a %}<span class="label label-danger">{{ code }}={{ value }}</span> {% empty %}-{% endfor %}</p>
         <p>Only on <code>{{ server_b.name }}</code>:
-          {% for code, value in diff.server_options_only_b %}<span class="label label-default">{{ code }}={{ value }}</span> {% empty %}-{% endfor %}</p>
+          {% for code, value in diff.server_options_only_b %}<span class="label label-success">{{ code }}={{ value }}</span> {% empty %}-{% endfor %}</p>
       </div>
     </div>
     {% endif %}

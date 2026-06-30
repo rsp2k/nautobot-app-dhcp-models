@@ -139,6 +139,7 @@ class DHCPServerUIViewSet(views.NautobotUIViewSet):
             ObjectFieldsPanel(
                 section=SectionChoices.LEFT_HALF,
                 weight=100,
+                label="DHCP Server",
                 fields="__all__",
                 exclude_fields=_BITEMPORAL_EXCLUDE,
                 ignore_nonexistent_fields=True,
@@ -191,6 +192,7 @@ class DHCPOptionDefinitionUIViewSet(views.NautobotUIViewSet):
             ObjectFieldsPanel(
                 section=SectionChoices.LEFT_HALF,
                 weight=100,
+                label="Option Definition",
                 fields="__all__",
                 exclude_fields=_BITEMPORAL_EXCLUDE,
                 ignore_nonexistent_fields=True,
@@ -222,6 +224,7 @@ class DHCPRedundancyGroupUIViewSet(views.NautobotUIViewSet):
             ObjectFieldsPanel(
                 section=SectionChoices.LEFT_HALF,
                 weight=100,
+                label="Redundancy Group",
                 fields="__all__",
                 exclude_fields=_BITEMPORAL_EXCLUDE,
                 ignore_nonexistent_fields=True,
@@ -260,6 +263,7 @@ class DHCPRedundancyGroupMemberUIViewSet(views.NautobotUIViewSet):
             ObjectFieldsPanel(
                 section=SectionChoices.LEFT_HALF,
                 weight=100,
+                label="Redundancy Group Member",
                 fields="__all__",
                 exclude_fields=_BITEMPORAL_EXCLUDE,
                 ignore_nonexistent_fields=True,
@@ -284,6 +288,7 @@ class DHCPSharedNetworkUIViewSet(views.NautobotUIViewSet):
             ObjectFieldsPanel(
                 section=SectionChoices.LEFT_HALF,
                 weight=100,
+                label="Shared Network",
                 fields="__all__",
                 exclude_fields=_BITEMPORAL_EXCLUDE,
                 ignore_nonexistent_fields=True,
@@ -493,6 +498,7 @@ class DHCPPoolUIViewSet(views.NautobotUIViewSet):
             ObjectFieldsPanel(
                 section=SectionChoices.LEFT_HALF,
                 weight=100,
+                label="DHCP Pool",
                 fields="__all__",
                 exclude_fields=_BITEMPORAL_EXCLUDE,
                 ignore_nonexistent_fields=True,
@@ -531,6 +537,7 @@ class DHCPExclusionUIViewSet(views.NautobotUIViewSet):
             ObjectFieldsPanel(
                 section=SectionChoices.LEFT_HALF,
                 weight=100,
+                label="Exclusion",
                 fields="__all__",
                 exclude_fields=_BITEMPORAL_EXCLUDE,
                 ignore_nonexistent_fields=True,
@@ -555,6 +562,7 @@ class DHCPReservationUIViewSet(views.NautobotUIViewSet):
             ObjectFieldsPanel(
                 section=SectionChoices.LEFT_HALF,
                 weight=100,
+                label="Reservation",
                 fields="__all__",
                 exclude_fields=_BITEMPORAL_EXCLUDE,
                 ignore_nonexistent_fields=True,
@@ -586,6 +594,7 @@ class DHCPPrefixDelegationPoolUIViewSet(views.NautobotUIViewSet):
             ObjectFieldsPanel(
                 section=SectionChoices.LEFT_HALF,
                 weight=100,
+                label="Prefix Delegation Pool",
                 fields="__all__",
                 exclude_fields=_BITEMPORAL_EXCLUDE,
                 ignore_nonexistent_fields=True,
@@ -617,6 +626,7 @@ class DHCPDelegatedPrefixReservationUIViewSet(views.NautobotUIViewSet):
             ObjectFieldsPanel(
                 section=SectionChoices.LEFT_HALF,
                 weight=100,
+                label="Delegated Prefix Reservation",
                 fields="__all__",
                 exclude_fields=_BITEMPORAL_EXCLUDE,
                 ignore_nonexistent_fields=True,
@@ -641,6 +651,7 @@ class DHCPClientClassUIViewSet(views.NautobotUIViewSet):
             ObjectFieldsPanel(
                 section=SectionChoices.LEFT_HALF,
                 weight=100,
+                label="Client Class",
                 fields="__all__",
                 exclude_fields=_BITEMPORAL_EXCLUDE,
                 ignore_nonexistent_fields=True,
@@ -697,6 +708,7 @@ class DHCPOptionUIViewSet(views.NautobotUIViewSet):
             ObjectFieldsPanel(
                 section=SectionChoices.LEFT_HALF,
                 weight=100,
+                label="DHCP Option",
                 fields="__all__",
                 exclude_fields=_BITEMPORAL_EXCLUDE,
                 ignore_nonexistent_fields=True,
@@ -714,9 +726,7 @@ class DHCPLeaseUIViewSet(views.NautobotUIViewSet):
     filterset_form_class = DHCPLeaseFilterForm
     serializer_class = DHCPLeaseSerializer
     lookup_field = "pk"
-    queryset = DHCPLease.objects.select_related(
-        "scope", "scope__prefix", "scope__prefix__namespace", "ipam_ip_address"
-    )
+    queryset = DHCPLease.objects.select_related("scope", "scope__prefix", "scope__prefix__namespace", "ipam_ip_address")
     table_class = DHCPLeaseTable
 
     def get_queryset(self):
@@ -737,11 +747,13 @@ class DHCPLeaseUIViewSet(views.NautobotUIViewSet):
             parent__namespace=OuterRef("scope__prefix__namespace"),
         ).values("pk")[:1]
         return super().get_queryset().annotate(ipam_ip_pk=Coalesce("ipam_ip_address_id", Subquery(ipam_pk)))
+
     object_detail_content = ObjectDetailContent(
         panels=(
             ObjectFieldsPanel(
                 section=SectionChoices.LEFT_HALF,
                 weight=100,
+                label="Lease",
                 fields="__all__",
                 # Surface the best-effort IPAM link (a @property, not a column).
                 additional_fields=["ipam_ip"],

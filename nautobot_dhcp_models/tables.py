@@ -1,7 +1,7 @@
 """Tables for nautobot_dhcp_models."""
 
 import django_tables2 as tables
-from nautobot.apps.tables import BaseTable, ButtonsColumn, ToggleColumn
+from nautobot.apps.tables import BaseTable, ButtonsColumn, ColoredLabelColumn, ToggleColumn
 
 from nautobot_dhcp_models import models
 
@@ -21,13 +21,42 @@ LEASE_RESERVE_BUTTON = """
 </a>
 """
 
+# Lease lifecycle state as a colored badge (icon + text, never color alone).
+# Grey for expired/backup -- those are normal lifecycle, not faults.
+LEASE_STATE_BADGE = """{% if record.lease_state == 'active' %}<span class="label label-success" title="Active"><span class="mdi mdi-check-circle"></span> Active</span>{% elif record.lease_state == 'expired' %}<span class="label label-default" title="Expired"><span class="mdi mdi-timer"></span> Expired</span>{% elif record.lease_state == 'declined' %}<span class="label label-danger" title="Declined (address conflict)"><span class="mdi mdi-alert-circle"></span> Declined</span>{% elif record.lease_state == 'released' %}<span class="label label-info" title="Released"><span class="mdi mdi-play-circle"></span> Released</span>{% elif record.lease_state == 'reset' %}<span class="label label-warning" title="Reset"><span class="mdi mdi-sync-circle"></span> Reset</span>{% elif record.lease_state == 'backup' %}<span class="label label-default" title="Backup (HA peer copy)"><span class="mdi mdi-archive"></span> Backup</span>{% else %}{{ record.get_lease_state_display }}{% endif %}"""
+
+# Scope administrative state. Disabled is grey -- administratively off is not a fault.
+SCOPE_STATE_BADGE = """{% if record.state == 'enabled' %}<span class="label label-success" title="Enabled"><span class="mdi mdi-check-circle"></span> Enabled</span>{% elif record.state == 'disabled' %}<span class="label label-default" title="Disabled"><span class="mdi mdi-pause-circle"></span> Disabled</span>{% else %}{{ record.get_state_display }}{% endif %}"""
+
+# Redundancy role within an HA relationship.
+REDUNDANCY_ROLE_BADGE = """{% if record.role == 'primary' %}<span class="label label-success" title="Primary"><span class="mdi mdi-server-security"></span> Primary</span>{% elif record.role == 'secondary' %}<span class="label label-info" title="Secondary"><span class="mdi mdi-server"></span> Secondary</span>{% elif record.role == 'standby' %}<span class="label label-default" title="Standby"><span class="mdi mdi-server-off"></span> Standby</span>{% elif record.role == 'backup' %}<span class="label label-default" title="Backup"><span class="mdi mdi-archive"></span> Backup</span>{% else %}{{ record.get_role_display }}{% endif %}"""
+
+# Redundancy mode is descriptive, not health -- render neutral (info/grey), never an alarm color.
+REDUNDANCY_MODE_BADGE = """{% if record.mode == 'load-balance' %}<span class="label label-info" title="Load balancing (active/active)"><span class="mdi mdi-scale-balance"></span> Load balancing</span>{% elif record.mode == 'hot-standby' %}<span class="label label-info" title="Hot standby (active/passive)"><span class="mdi mdi-swap-horizontal"></span> Hot standby</span>{% elif record.mode == 'passive-backup' %}<span class="label label-default" title="Passive backup"><span class="mdi mdi-shield-half-full"></span> Passive backup</span>{% else %}{{ record.get_mode_display }}{% endif %}"""
+
+# Icon-only enabled flag. Grey (not red) false avoids implying every disabled row is broken;
+# the icon stands alone so it carries title= and aria-label=.
+ENABLED_BOOL_ICON = """{% if value %}<span class="mdi mdi-check-circle" style="color:#5cb85c" title="Enabled" aria-label="Enabled"></span>{% else %}<span class="mdi mdi-close-circle" style="color:#777777" title="Disabled" aria-label="Disabled"></span>{% endif %}"""
+
+# Vendor is identity, not status: a neutral grey brand glyph prefixes the existing text.
+# The Microsoft-vs-Kea glyph does the distinguishing, never color.
+VENDOR_PREFIX = """{% if record.vendor == 'microsoft' %}<span class="mdi mdi-microsoft text-muted" title="Microsoft AD DHCP"></span> {% elif record.vendor == 'kea' %}<span class="mdi mdi-server-network text-muted" title="ISC Kea"></span> {% elif record.vendor == 'isc-dhcpd' %}<span class="mdi mdi-server text-muted" title="ISC dhcpd"></span> {% elif record.vendor == 'dnsmasq' %}<span class="mdi mdi-dns text-muted" title="dnsmasq"></span> {% elif record.vendor == 'other' %}<span class="mdi mdi-server-plus text-muted" title="Other"></span> {% endif %}{{ record.get_vendor_display }}"""
+
+# Option attachment level reuses each parent model's own glyph as a neutral info badge,
+# so the level cue and the model glyph read consistently. parent_level returns the field
+# name with underscores swapped for spaces (e.g. "shared network", "pd pool").
+OPTION_LEVEL_BADGE = """{% if record.parent_level == 'server' %}<span class="label label-info" title="Server-level option"><span class="mdi mdi-server-network"></span> Server</span>{% elif record.parent_level == 'shared network' %}<span class="label label-info" title="Shared-network option"><span class="mdi mdi-lan"></span> Shared Network</span>{% elif record.parent_level == 'scope' %}<span class="label label-info" title="Scope-level option"><span class="mdi mdi-ip-network"></span> Scope</span>{% elif record.parent_level == 'pool' %}<span class="label label-info" title="Pool-level option"><span class="mdi mdi-ip-outline"></span> Pool</span>{% elif record.parent_level == 'pd pool' %}<span class="label label-info" title="PD-pool option"><span class="mdi mdi-ip-network-outline"></span> PD Pool</span>{% elif record.parent_level == 'reservation' %}<span class="label label-info" title="Reservation-level option"><span class="mdi mdi-bookmark"></span> Reservation</span>{% elif record.parent_level == 'client class' %}<span class="label label-info" title="Client-class option"><span class="mdi mdi-account-group"></span> Client Class</span>{% else %}{{ record.parent_level }}{% endif %}"""
+
 
 class DHCPServerTable(BaseTable):
     """Table for DHCPServer list view."""
 
     pk = ToggleColumn()
     name = tables.Column(linkify=True)
-    status = tables.Column(linkify=True)
+    # Neutral grey brand glyph prefix; identity, not status, so no color badge.
+    vendor = tables.TemplateColumn(template_code=VENDOR_PREFIX, verbose_name="Vendor")
+    # Native Nautobot colored status badge (uses the Status object's own color).
+    status = ColoredLabelColumn()
     device = tables.Column(linkify=True)
     ip_address = tables.Column(linkify=True)
     actions = ButtonsColumn(
@@ -99,6 +128,8 @@ class DHCPRedundancyGroupTable(BaseTable):
 
     pk = ToggleColumn()
     name = tables.Column(linkify=True)
+    mode = tables.TemplateColumn(template_code=REDUNDANCY_MODE_BADGE, verbose_name="Mode")
+    enabled = tables.TemplateColumn(template_code=ENABLED_BOOL_ICON, verbose_name="Enabled")
     actions = ButtonsColumn(
         models.DHCPRedundancyGroup,
         buttons=("changelog", "edit", "delete"),
@@ -133,6 +164,7 @@ class DHCPRedundancyGroupMemberTable(BaseTable):
     member = tables.Column(accessor="server", verbose_name="Member", linkify=True)
     group = tables.Column(linkify=True)
     server = tables.Column(linkify=True)
+    role = tables.TemplateColumn(template_code=REDUNDANCY_ROLE_BADGE, verbose_name="Role")
     actions = ButtonsColumn(
         models.DHCPRedundancyGroupMember,
         buttons=("changelog", "edit", "delete"),
@@ -205,6 +237,7 @@ class DHCPScopeTable(BaseTable):
     )
     server = tables.Column(linkify=True)
     prefix = tables.Column(linkify=True)
+    state = tables.TemplateColumn(template_code=SCOPE_STATE_BADGE, verbose_name="State")
     utilization = tables.TemplateColumn(
         template_code=SCOPE_UTILIZATION,
         orderable=False,
@@ -447,6 +480,7 @@ class DHCPClientClassTable(BaseTable):
     pk = ToggleColumn()
     name = tables.Column(linkify=True)
     server = tables.Column(linkify=True)
+    enabled = tables.TemplateColumn(template_code=ENABLED_BOOL_ICON, verbose_name="Enabled")
     actions = ButtonsColumn(
         models.DHCPClientClass,
         buttons=("changelog", "edit", "delete"),
@@ -479,7 +513,11 @@ class DHCPOptionTable(BaseTable):
 
     pk = ToggleColumn()
     option_definition = tables.Column(verbose_name="Option", linkify=True)
-    parent_level = tables.Column(verbose_name="Level", orderable=False)
+    parent_level = tables.TemplateColumn(
+        template_code=OPTION_LEVEL_BADGE,
+        verbose_name="Level",
+        orderable=False,
+    )
     parent = tables.Column(verbose_name="Attached To", linkify=True, orderable=False)
     actions = ButtonsColumn(
         models.DHCPOption,
@@ -520,6 +558,7 @@ class DHCPLeaseTable(BaseTable):
     scope = tables.Column(linkify=True)
     # The IP links to its IPAM record when IPAM tracks the address.
     ip_address = tables.TemplateColumn(template_code=LEASE_IPAM_LINK, verbose_name="IP Address")
+    lease_state = tables.TemplateColumn(template_code=LEASE_STATE_BADGE, verbose_name="State")
     reserve = tables.TemplateColumn(
         template_code=LEASE_RESERVE_BUTTON,
         orderable=False,
