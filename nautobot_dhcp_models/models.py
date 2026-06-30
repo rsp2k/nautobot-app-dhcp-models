@@ -778,6 +778,24 @@ class DHCPScope(VendorContextMixin, BitemporalMixin, PrimaryModel):
 
         return UtilizationData(numerator=self.active_lease_count, denominator=self.pool_capacity)
 
+    @property
+    def utilization_display(self):
+        """Human-readable capacity line for the detail page, e.g. '12.3% (471 / 3838)'."""
+        capacity = self.pool_capacity
+        if not capacity:
+            return "No pool defined"
+        return f"{self.utilization}% ({self.active_lease_count} / {capacity})"
+
+    @property
+    def lease_health_summary(self):
+        """Readable lease-state rollup, e.g. '471 active, 12 expired, 3 declined'."""
+        counts = self.lease_state_counts
+        if not counts:
+            return "No leases"
+        # Show active first, then the rest by descending count.
+        ordered = sorted(counts.items(), key=lambda kv: (kv[0] != DHCPLeaseStateChoices.ACTIVE, -kv[1]))
+        return ", ".join(f"{n} {state}" for state, n in ordered)
+
 
 @extras_features(*COMMON_EXTRAS)
 class DHCPPool(VendorContextMixin, BitemporalMixin, PrimaryModel):
