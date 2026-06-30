@@ -167,6 +167,7 @@ class DhcpScope(DiffSyncModel):
     _identifiers = ("server_name", "prefix")
     _attributes = (
         "shared_network",
+        "redundancy_group",
         "name",
         "state",
         "min_lease_time",
@@ -203,6 +204,7 @@ class DhcpScope(DiffSyncModel):
     server_name: str
     prefix: str  # CIDR, e.g. "10.0.10.0/24"
     shared_network: str = ""  # name of the owning DhcpSharedNetwork, "" if standalone
+    redundancy_group: str = ""  # name of the protecting DhcpRedundancyGroup, "" if none
     name: str = ""
     state: str = "enabled"
     min_lease_time: int | None = None

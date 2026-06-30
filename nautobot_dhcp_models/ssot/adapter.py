@@ -175,13 +175,14 @@ class NautobotAdapter(Adapter):
             )
 
         for scope in DHCPScope.objects.filter(server__name=self.server_name).select_related(
-            "prefix", "server", "shared_network"
+            "prefix", "server", "shared_network", "redundancy_group"
         ):
             self.add(
                 self.dhcpscope(
                     server_name=self.server_name,
                     prefix=str(scope.prefix.prefix),
                     shared_network=scope.shared_network.name if scope.shared_network else "",
+                    redundancy_group=scope.redundancy_group.name if scope.redundancy_group else "",
                     name=scope.name,
                     state=scope.state,
                     min_lease_time=scope.min_lease_time,

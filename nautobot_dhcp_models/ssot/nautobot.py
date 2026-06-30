@@ -202,6 +202,9 @@ _REDUNDANCY_FIELDS = (
 
 
 def _resolve_redundancy_group(name: str):
+    """Resolve a redundancy group by name; None for the empty (unprotected) membership."""
+    if not name:
+        return None
     from nautobot_dhcp_models.models import DHCPRedundancyGroup
 
     return DHCPRedundancyGroup.objects.get(name=name)
@@ -228,8 +231,8 @@ def _parse_dt(value: str):
 
 def _lease_window(expires_iso: str):
     """Build the lease wire-time window: [observed-now, expires) (open if expired/unknown)."""
-    from django.utils import timezone
     from django.db.backends.postgresql.psycopg_any import DateTimeTZRange
+    from django.utils import timezone
 
     now = timezone.now()
     expires = _parse_dt(expires_iso)
@@ -244,8 +247,8 @@ def _widen_lease_window(existing, expires_iso: str):
     started when we first observed it, and a renewal only pushes the expiry out.
     Falls back to ``now`` for the lower bound if there is no usable existing one.
     """
-    from django.utils import timezone
     from django.db.backends.postgresql.psycopg_any import DateTimeTZRange
+    from django.utils import timezone
 
     now = timezone.now()
     expires = _parse_dt(expires_iso)
@@ -410,6 +413,7 @@ class NautobotDhcpScope(DhcpScope):
             server=_resolve_server(ids["server_name"]),
             prefix=_get_or_create_prefix(ids["prefix"]),
             shared_network=_resolve_shared_network(ids["server_name"], attrs.get("shared_network", "")),
+            redundancy_group=_resolve_redundancy_group(attrs.get("redundancy_group", "")),
             **fields,
         )
         return super().create(adapter, ids, attrs)
@@ -419,6 +423,8 @@ class NautobotDhcpScope(DhcpScope):
         drift = {k: v for k, v in attrs.items() if k in _SCOPE_FIELDS}
         if "shared_network" in attrs:
             drift["shared_network"] = _resolve_shared_network(self.server_name, attrs["shared_network"])
+        if "redundancy_group" in attrs:
+            drift["redundancy_group"] = _resolve_redundancy_group(attrs["redundancy_group"])
         if drift:
             scope.amend(**drift)
         return super().update(attrs)

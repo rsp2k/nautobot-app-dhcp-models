@@ -1,0 +1,7 @@
+services:
+  nautobot:
+    ports: !override
+      - "8095:8080"
+  docs:
+    ports: !override
+      - "8096:8080"
