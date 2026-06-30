@@ -836,3 +836,57 @@ class DHCPServerDiffView(View):
             "as_of": as_of_raw,
         }
         return render(request, "nautobot_dhcp_models/dhcp_server_diff.html", context)
+
+
+class DHCPLeaseReserveView(View):
+    """Pre-fill a reservation form from a dynamic lease -- the 'make this static' shortcut.
+
+    ``GET dhcp-leases/<pk>/reserve/``. Materializes the leased IP as an
+    ``ipam.IPAddress`` (reusing the lease's resolved IPAM address if it already has
+    one) and redirects to the reservation add form with the scope, IP, identifier,
+    and hostname pre-filled. The IP get-or-create is idempotent: re-running finds
+    the existing address rather than duplicating it.
+    """
+
+    def get(self, request, pk):
+        """Materialize the leased IP and redirect to a pre-filled reservation form."""
+        from django.shortcuts import redirect
+        from django.urls import reverse
+        from django.utils.http import urlencode
+        from nautobot.extras.models import Status
+        from nautobot.ipam.models import IPAddress, Namespace
+
+        from nautobot_dhcp_models.models import DHCPLease
+
+        lease = get_object_or_404(DHCPLease, pk=pk)
+        host = str(lease.ip_address)
+
+        ip = lease.ipam_ip_address
+        if ip is None:
+            namespace = Namespace.objects.get(name="Global")
+            ip = IPAddress.objects.filter(host=host, parent__namespace=namespace).first()
+            if ip is None:
+                mask = "/128" if ":" in host else "/32"
+                ip = IPAddress.objects.create(
+                    address=f"{host}{mask}",
+                    namespace=namespace,
+                    status=Status.objects.get(name="Active"),
+                )
+
+        params = {
+            "scope": str(lease.scope_id),
+            "ip_address": str(ip.pk),
+            "return_url": reverse("plugins:nautobot_dhcp_models:dhcpscope", args=[lease.scope_id]),
+        }
+        if lease.hostname:
+            params["hostname"] = lease.hostname
+        # Carry the identifier the lease actually has into the matching reservation field.
+        if lease.mac_address:
+            params["identifier_type"] = "hw-address"
+            params["mac_address"] = lease.mac_address
+        elif lease.duid:
+            params["identifier_type"] = "duid"
+            params["duid"] = lease.duid
+
+        add_url = reverse("plugins:nautobot_dhcp_models:dhcpreservation_add")
+        return redirect(f"{add_url}?{urlencode(params)}")

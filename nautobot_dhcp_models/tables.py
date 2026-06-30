@@ -8,6 +8,14 @@ from nautobot_dhcp_models import models
 # Active leases over pool capacity, rendered as the same bar IPAM prefixes use.
 SCOPE_UTILIZATION = """{% load helpers %}{% utilization_graph record.get_utilization %}"""
 
+# "Reserve this lease" -- one click to a reservation form pre-filled from the lease.
+LEASE_RESERVE_BUTTON = """
+<a href="{% url 'plugins:nautobot_dhcp_models:dhcplease_reserve' pk=record.pk %}"
+   class="btn btn-xs btn-success" title="Reserve this lease (make static)">
+  <i class="mdi mdi-bookmark-plus-outline"></i> Reserve
+</a>
+"""
+
 
 class DHCPServerTable(BaseTable):
     """Table for DHCPServer list view."""
@@ -474,6 +482,11 @@ class DHCPLeaseTable(BaseTable):
     pk = ToggleColumn()
     lease = tables.Column(accessor="ip_address", verbose_name="Lease", linkify=True)
     scope = tables.Column(linkify=True)
+    reserve = tables.TemplateColumn(
+        template_code=LEASE_RESERVE_BUTTON,
+        orderable=False,
+        verbose_name="",
+    )
     actions = ButtonsColumn(
         models.DHCPLease,
         buttons=("changelog", "edit", "delete"),
@@ -491,6 +504,7 @@ class DHCPLeaseTable(BaseTable):
             "lease_state",
             "hostname",
             "expires",
+            "reserve",
             "actions",
         )
         default_columns = (
@@ -501,5 +515,6 @@ class DHCPLeaseTable(BaseTable):
             "lease_state",
             "hostname",
             "expires",
+            "reserve",
             "actions",
         )

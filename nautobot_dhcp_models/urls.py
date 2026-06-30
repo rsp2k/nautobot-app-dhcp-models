@@ -41,6 +41,12 @@ urlpatterns = [
         views.DHCPServerDiffView.as_view(),
         name="dhcpserver_diff",
     ),
+    # "Reserve this lease" -- pre-fill a reservation form from a dynamic lease.
+    path(
+        "dhcp-leases/<uuid:pk>/reserve/",
+        views.DHCPLeaseReserveView.as_view(),
+        name="dhcplease_reserve",
+    ),
 ]
 
 urlpatterns += router.urls

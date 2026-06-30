@@ -300,6 +300,61 @@ class DHCPSharedNetworkFilterForm(NautobotFilterForm):
 class DHCPScopeForm(NautobotModelForm):
     """DHCPScope creation/edit form."""
 
+    # Lead with the essentials a provisioner actually sets, group by concern, and
+    # push the JSON escape hatches (user_context/extra) and v6/PD fields to the end
+    # so creating a simple IPv4 scope isn't a wall of advanced fields up front.
+    # (Unlisted fields, e.g. tags, are appended in their default order.)
+    field_order = (
+        "server",
+        "prefix",
+        "name",
+        "state",
+        "description",
+        "shared_network",
+        "redundancy_group",
+        "tenant",
+        # Leasing
+        "default_lease_time",
+        "min_lease_time",
+        "max_lease_time",
+        "renew_timer",
+        "rebind_timer",
+        "match_client_id",
+        "authoritative",
+        # Dynamic DNS
+        "ddns_send_updates",
+        "ddns_override_client_update",
+        "ddns_override_no_update",
+        "ddns_qualifying_suffix",
+        "ddns_generated_prefix",
+        "ddns_replace_client_name",
+        "ddns_conflict_resolution_mode",
+        "ddns_update_on_renew",
+        "ddns_ttl_percent",
+        "hostname_char_set",
+        "hostname_char_replacement",
+        # IPv6 & prefix delegation
+        "min_preferred_lifetime",
+        "preferred_lifetime",
+        "max_preferred_lifetime",
+        "rapid_commit",
+        "relay_addresses",
+        "interface",
+        "interface_id",
+        "allocator",
+        "pd_allocator",
+        "reservations_in_subnet",
+        "reservations_out_of_pool",
+        # Boot / PXE (DHCPv4)
+        "next_server",
+        "server_hostname",
+        "boot_file_name",
+        # Advanced / escape hatches -- last
+        "require_client_classes",
+        "user_context",
+        "extra",
+    )
+
     class Meta:
         """Meta attributes."""
 
