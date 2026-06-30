@@ -715,6 +715,69 @@ class DHCPScope(VendorContextMixin, BitemporalMixin, PrimaryModel):
         self.clean()
         return super().save(*args, **kwargs)
 
+    # --- Operational rollups (capacity / utilization / lease health) ---------
+    # Computed on demand. For list views, prefetch ``pools``/``exclusions`` and
+    # annotate the lease counts so these don't fire a query per row.
+
+    @staticmethod
+    def _range_size(ranges):
+        """Total inclusive address count across a list of (start, end) IP pairs."""
+        total = 0
+        for start, end in ranges:
+            try:
+                total += int(ipaddress.ip_address(str(end))) - int(ipaddress.ip_address(str(start))) + 1
+            except ValueError:
+                continue
+        return total
+
+    @property
+    def pool_capacity(self):
+        """Dynamically-assignable address count: pool ranges minus exclusions.
+
+        The denominator for utilization. Exclusions normally carve out of the pool
+        (MS scope range with reserved gaps), so subtracting their size is a good
+        estimate; clamped at zero in case exclusions reach beyond the pools.
+        """
+        pools = self._range_size((p.start_address, p.end_address) for p in self.pools.all())
+        excluded = self._range_size((e.start_address, e.end_address) for e in self.exclusions.all())
+        return max(pools - excluded, 0)
+
+    @property
+    def active_lease_count(self):
+        """Count of current ACTIVE leases (uses an annotation when present)."""
+        annotated = getattr(self, "_active_lease_count", None)
+        if annotated is not None:
+            return annotated
+        return self.leases.filter(lease_state=DHCPLeaseStateChoices.ACTIVE).count()
+
+    @property
+    def utilization(self):
+        """Active leases as a percentage of pool capacity (0-100), or None if no pool."""
+        capacity = self.pool_capacity
+        if not capacity:
+            return None
+        return round(self.active_lease_count / capacity * 100, 1)
+
+    @property
+    def lease_state_counts(self):
+        """Map of lease_state -> count for this scope's current leases."""
+        from django.db.models import Count
+
+        return {
+            row["lease_state"]: row["n"]
+            for row in self.leases.values("lease_state").annotate(n=Count("pk"))
+        }
+
+    def get_utilization(self):
+        """Return active-leases-over-capacity as Nautobot's UtilizationData namedtuple.
+
+        Drives the same ``{% utilization_graph %}`` bar IPAM prefixes use, so the
+        scope list and detail show a familiar capacity widget.
+        """
+        from nautobot.core.utils.data import UtilizationData
+
+        return UtilizationData(numerator=self.active_lease_count, denominator=self.pool_capacity)
+
 
 @extras_features(*COMMON_EXTRAS)
 class DHCPPool(VendorContextMixin, BitemporalMixin, PrimaryModel):

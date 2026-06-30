@@ -5,6 +5,9 @@ from nautobot.apps.tables import BaseTable, ButtonsColumn, ToggleColumn
 
 from nautobot_dhcp_models import models
 
+# Active leases over pool capacity, rendered as the same bar IPAM prefixes use.
+SCOPE_UTILIZATION = """{% load helpers %}{% utilization_graph record.get_utilization %}"""
+
 
 class DHCPServerTable(BaseTable):
     """Table for DHCPServer list view."""
@@ -182,6 +185,11 @@ class DHCPScopeTable(BaseTable):
     scope = tables.Column(accessor="prefix", verbose_name="Scope", linkify=True)
     server = tables.Column(linkify=True)
     prefix = tables.Column(linkify=True)
+    utilization = tables.TemplateColumn(
+        template_code=SCOPE_UTILIZATION,
+        orderable=False,
+        verbose_name="Utilization",
+    )
     actions = ButtonsColumn(
         models.DHCPScope,
         buttons=("changelog", "edit", "delete"),
@@ -198,6 +206,7 @@ class DHCPScopeTable(BaseTable):
             "prefix",
             "state",
             "name",
+            "utilization",
             "actions",
         )
         default_columns = (
@@ -207,6 +216,7 @@ class DHCPScopeTable(BaseTable):
             "server",
             "prefix",
             "state",
+            "utilization",
             "actions",
         )
 

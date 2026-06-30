@@ -315,7 +315,13 @@ class DHCPScopeUIViewSet(views.NautobotUIViewSet):
     filterset_form_class = DHCPScopeFilterForm
     serializer_class = DHCPScopeSerializer
     lookup_field = "pk"
-    queryset = DHCPScope.objects.all()
+    # Prefetch pools + exclusions so the utilization column's pool_capacity reads
+    # from the prefetch cache instead of querying per row; select_related the FKs
+    # the detail/list show. (The active-lease count is still one query per row --
+    # fine at scope-list scale; it stays correct against current-belief leases.)
+    queryset = DHCPScope.objects.select_related("server", "prefix", "shared_network").prefetch_related(
+        "pools", "exclusions"
+    )
     table_class = DHCPScopeTable
     object_detail_content = ObjectDetailContent(
         panels=(
