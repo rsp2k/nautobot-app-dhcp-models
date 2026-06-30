@@ -714,7 +714,11 @@ class DHCPLeaseUIViewSet(views.NautobotUIViewSet):
     filterset_form_class = DHCPLeaseFilterForm
     serializer_class = DHCPLeaseSerializer
     lookup_field = "pk"
-    queryset = DHCPLease.objects.all()
+    # select_related the IPAM link + the scope's prefix/namespace so the ipam_ip
+    # resolver is cheap (the FK case and the namespace-scoped lookup).
+    queryset = DHCPLease.objects.select_related(
+        "scope", "scope__prefix", "scope__prefix__namespace", "ipam_ip_address"
+    )
     table_class = DHCPLeaseTable
     object_detail_content = ObjectDetailContent(
         panels=(
@@ -722,6 +726,8 @@ class DHCPLeaseUIViewSet(views.NautobotUIViewSet):
                 section=SectionChoices.LEFT_HALF,
                 weight=100,
                 fields="__all__",
+                # Surface the best-effort IPAM link (a @property, not a column).
+                additional_fields=["ipam_ip"],
                 exclude_fields=_BITEMPORAL_EXCLUDE,
                 ignore_nonexistent_fields=True,
             ),

@@ -1255,6 +1255,26 @@ class DHCPLease(VendorContextMixin, BitemporalMixin, PrimaryModel):
         self.clean()
         return super().save(*args, **kwargs)
 
+    @property
+    def ipam_ip(self):
+        """Best-effort IPAM IPAddress for this lease's address, or None.
+
+        Prefers the explicit ``ipam_ip_address`` link; otherwise LOOKS UP (never
+        creates) a matching IPAddress by host within the scope's namespace. Most
+        dynamic-lease addresses aren't in IPAM and resolve to None -- and that's
+        intended: materializing every ephemeral lease as an IPAddress would pollute
+        IPAM. A non-None result means the leased address is also tracked in IPAM
+        (a reservation or documented host), which is the operationally useful case.
+        """
+        if self.ipam_ip_address_id:
+            return self.ipam_ip_address
+        from nautobot.ipam.models import IPAddress
+
+        qs = IPAddress.objects.filter(host=str(self.ip_address))
+        if self.scope_id and self.scope.prefix_id:
+            qs = qs.filter(parent__namespace=self.scope.prefix.namespace)
+        return qs.first()
+
 
 # ---------------------------------------------------------------------------
 # DHCPv6 prefix delegation (IA_PD). Address pools (DHCPPool) hand out single
