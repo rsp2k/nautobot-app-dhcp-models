@@ -714,12 +714,29 @@ class DHCPLeaseUIViewSet(views.NautobotUIViewSet):
     filterset_form_class = DHCPLeaseFilterForm
     serializer_class = DHCPLeaseSerializer
     lookup_field = "pk"
-    # select_related the IPAM link + the scope's prefix/namespace so the ipam_ip
-    # resolver is cheap (the FK case and the namespace-scoped lookup).
     queryset = DHCPLease.objects.select_related(
         "scope", "scope__prefix", "scope__prefix__namespace", "ipam_ip_address"
     )
     table_class = DHCPLeaseTable
+
+    def get_queryset(self):
+        """Annotate each lease's resolved IPAM IPAddress pk in ONE correlated subquery.
+
+        Replaces the per-row ``ipam_ip`` property lookup (an N+1 across the leases
+        list) with a single SQL subquery: prefer the explicit ``ipam_ip_address``
+        link, else match an IPAddress by host within the scope's namespace. The
+        table renders the link from this ``ipam_ip_pk`` annotation; the detail page
+        still uses the property (one row, one lookup is fine).
+        """
+        from django.db.models import OuterRef, Subquery
+        from django.db.models.functions import Coalesce
+        from nautobot.ipam.models import IPAddress
+
+        ipam_pk = IPAddress.objects.filter(
+            host=OuterRef("ip_address"),
+            parent__namespace=OuterRef("scope__prefix__namespace"),
+        ).values("pk")[:1]
+        return super().get_queryset().annotate(ipam_ip_pk=Coalesce("ipam_ip_address_id", Subquery(ipam_pk)))
     object_detail_content = ObjectDetailContent(
         panels=(
             ObjectFieldsPanel(

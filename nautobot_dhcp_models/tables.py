@@ -9,8 +9,9 @@ from nautobot_dhcp_models import models
 SCOPE_UTILIZATION = """{% load helpers %}{% utilization_graph record.get_utilization %}"""
 
 # Link a lease's address to its IPAM IPAddress when one exists (best-effort);
-# plain text otherwise (most dynamic-lease IPs aren't tracked in IPAM).
-LEASE_IPAM_LINK = """{% if record.ipam_ip %}<a href="{{ record.ipam_ip.get_absolute_url }}" title="View in IPAM">{{ record.ip_address }}</a>{% else %}{{ record.ip_address }}{% endif %}"""
+# plain text otherwise (most dynamic-lease IPs aren't tracked in IPAM). Uses the
+# ipam_ip_pk annotation the viewset adds in one subquery, not a per-row lookup.
+LEASE_IPAM_LINK = """{% if record.ipam_ip_pk %}<a href="{% url 'ipam:ipaddress' pk=record.ipam_ip_pk %}" title="View in IPAM">{{ record.ip_address }}</a>{% else %}{{ record.ip_address }}{% endif %}"""
 
 # "Reserve this lease" -- one click to a reservation form pre-filled from the lease.
 LEASE_RESERVE_BUTTON = """
