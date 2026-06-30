@@ -87,11 +87,12 @@ BITEMPORAL_ENABLED = _default_db_is_postgres()
 
 
 if BITEMPORAL_ENABLED:
-    # Range type imports are wrapped because they only resolve when psycopg2
-    # is installed (it is, when running on Postgres). Importing them on a
-    # MySQL-only deployment would error on `psycopg2.extras`.
+    # Range types resolve only on a Postgres backend. Pull DateTimeTZRange from
+    # Django's driver-agnostic shim, NOT psycopg2.extras: the latter breaks under
+    # psycopg3 (Nautobot 3.x) -- psycopg3 can't adapt psycopg2's range type, so
+    # every bitemporal insert 500s with "cannot adapt type 'DateTimeTZRange'".
     from django.contrib.postgres.fields import DateTimeRangeField
-    from psycopg2.extras import DateTimeTZRange
+    from django.db.backends.postgresql.psycopg_any import DateTimeTZRange
 
     def _open_belief_window() -> "DateTimeTZRange":
         """Return ``[now(), ∞)`` -- the canonical open belief window."""

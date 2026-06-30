@@ -229,7 +229,7 @@ def _parse_dt(value: str):
 def _lease_window(expires_iso: str):
     """Build the lease wire-time window: [observed-now, expires) (open if expired/unknown)."""
     from django.utils import timezone
-    from psycopg2.extras import DateTimeTZRange
+    from django.db.backends.postgresql.psycopg_any import DateTimeTZRange
 
     now = timezone.now()
     expires = _parse_dt(expires_iso)
@@ -245,7 +245,7 @@ def _widen_lease_window(existing, expires_iso: str):
     Falls back to ``now`` for the lower bound if there is no usable existing one.
     """
     from django.utils import timezone
-    from psycopg2.extras import DateTimeTZRange
+    from django.db.backends.postgresql.psycopg_any import DateTimeTZRange
 
     now = timezone.now()
     expires = _parse_dt(expires_iso)
