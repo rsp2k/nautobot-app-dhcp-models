@@ -413,7 +413,10 @@ class DHCPScopeUIViewSet(views.NautobotUIViewSet):
                 ignore_nonexistent_fields=True,
             ),
             ObjectFieldsPanel(
-                section=SectionChoices.LEFT_HALF,
+                # Right column, to balance the two stacks: the left column (Scope +
+                # Leasing + IPv6/PD) is otherwise much taller than the right, leaving
+                # a large empty gap below the shorter column.
+                section=SectionChoices.RIGHT_HALF,
                 weight=400,
                 label="Advanced",
                 fields=["require_client_classes", "user_context", "extra"],
