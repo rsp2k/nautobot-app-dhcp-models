@@ -541,8 +541,9 @@ class DHCPReservationFilterForm(NautobotFilterForm):
     q = forms.CharField(
         required=False,
         label="Search",
-        help_text="Search within Hostname, MAC Address, and Description.",
+        help_text="Search within Hostname, MAC Address, Description, and IP Address.",
     )
+    address = forms.CharField(required=False, label="IP Address", help_text="Exact IP address.")
     scope = DynamicModelChoiceField(
         queryset=models.DHCPScope.objects.all(),
         required=False,
@@ -552,6 +553,7 @@ class DHCPReservationFilterForm(NautobotFilterForm):
     model = models.DHCPReservation
     fields = [
         "q",
+        "address",
         "scope",
         "hostname",
     ]
@@ -798,8 +800,9 @@ class DHCPLeaseFilterForm(NautobotFilterForm):
     q = forms.CharField(
         required=False,
         label="Search",
-        help_text="Search within Hostname, MAC Address, and Description.",
+        help_text="Search within Hostname, MAC Address, Description, and IP Address.",
     )
+    address = forms.CharField(required=False, label="IP Address", help_text="Exact IP address.")
     scope = DynamicModelChoiceField(
         queryset=models.DHCPScope.objects.all(),
         required=False,
@@ -809,6 +812,7 @@ class DHCPLeaseFilterForm(NautobotFilterForm):
     model = models.DHCPLease
     fields = [
         "q",
+        "address",
         "scope",
         "hostname",
     ]

@@ -1,10 +1,58 @@
 """Filtering for nautobot_dhcp_models."""
 
+import ipaddress
+
 import django_filters
+from django.db.models import Q
 from nautobot.apps.filters import NautobotFilterSet, SearchFilter
 
 from nautobot_dhcp_models import models
 from nautobot_dhcp_models.bitemporal import BITEMPORAL_ENABLED
+
+
+def _ip_aware_search(text_fields, ip_lookup):
+    """Build a ``q`` search method: text icontains OR an exact address match.
+
+    A lease/reservation address is a binary (or related) field the default text
+    SearchFilter can't reach, so typing an IP into the search box -- "who has
+    10.0.129.5?", the most common service-desk lookup -- returned nothing. This
+    ORs the usual text fields with an exact address match, but only when the term
+    parses as an IP: packing a non-IP string into the binary field would raise, so
+    a plain hostname term skips the address clause.
+    """
+
+    def _search(queryset, name, value):  # noqa: ARG001
+        value = (value or "").strip()
+        if not value:
+            return queryset
+        condition = Q()
+        for field in text_fields:
+            condition |= Q(**{f"{field}__icontains": value})
+        try:
+            ipaddress.ip_address(value)
+            condition |= Q(**{ip_lookup: value})
+        except ValueError:
+            pass
+        return queryset.filter(condition)
+
+    return _search
+
+
+def _exact_ip_filter(ip_lookup):
+    """Build a filter method matching an exact IP string against a binary/FK address."""
+
+    def _filter(queryset, name, value):  # noqa: ARG001
+        value = (value or "").strip()
+        if not value:
+            return queryset
+        try:
+            ipaddress.ip_address(value)
+        except ValueError:
+            return queryset.none()
+        return queryset.filter(**{ip_lookup: value})
+
+    return _filter
+
 
 # django-filter cannot auto-generate a Filter for DateTimeRangeField -- it
 # raises AssertionError at FilterSet class-definition time if `fields="__all__"`
@@ -201,13 +249,13 @@ class DHCPExclusionFilterSet(BitemporalFilterSetMixin, NautobotFilterSet):
 class DHCPReservationFilterSet(BitemporalFilterSetMixin, NautobotFilterSet):
     """Filter for DHCPReservation."""
 
-    q = SearchFilter(
-        filter_predicates={
-            "hostname": "icontains",
-            "mac_address": "icontains",
-            "description": "icontains",
-        }
+    # ip_address is a FK to IPAM's IPAddress; reach its host through __host so the
+    # search box and the address filter work on the IP string, not the pk.
+    q = django_filters.CharFilter(
+        method=_ip_aware_search(["hostname", "mac_address", "description"], "ip_address__host"),
+        label="Search",
     )
+    address = django_filters.CharFilter(method=_exact_ip_filter("ip_address__host"), label="IP Address")
 
     class Meta:
         """Meta attributes for filter."""
@@ -296,19 +344,19 @@ class DHCPOptionFilterSet(BitemporalFilterSetMixin, NautobotFilterSet):
 class DHCPLeaseFilterSet(BitemporalFilterSetMixin, NautobotFilterSet):
     """Filter for DHCPLease."""
 
-    q = SearchFilter(
-        filter_predicates={
-            "hostname": "icontains",
-            "mac_address": "icontains",
-            "description": "icontains",
-        }
+    q = django_filters.CharFilter(
+        method=_ip_aware_search(["hostname", "mac_address", "description"], "ip_address"),
+        label="Search",
     )
+    # Dedicated, combinable exact-IP filter (the search box handles IP too, but this
+    # is discoverable in Add Filters and URL-addressable: ?address=10.0.129.5).
+    address = django_filters.CharFilter(method=_exact_ip_filter("ip_address"), label="IP Address")
 
     class Meta:
         """Meta attributes for filter."""
 
         model = models.DHCPLease
         # ip_address is a VarbinaryIPField (BinaryField), which django-filter
-        # cannot autogenerate a filter for -- exclude it.
+        # cannot autogenerate a filter for -- exclude it (searched via q/address above).
         fields = "__all__"
         exclude = BITEMPORAL_FILTERSET_EXCLUDE + ("ip_address",)
