@@ -12,6 +12,7 @@ from nautobot.apps.forms import (
 from nautobot_dhcp_models import models
 from nautobot_dhcp_models.bitemporal import BITEMPORAL_ENABLED
 from nautobot_dhcp_models.choices import (
+    DHCPLeaseStateChoices,
     DHCPRedundancyModeChoices,
     DHCPScopeStateChoices,
     DHCPVendorChoices,
@@ -803,6 +804,12 @@ class DHCPLeaseFilterForm(NautobotFilterForm):
         help_text="Search within Hostname, MAC Address, Description, and IP Address.",
     )
     address = forms.CharField(required=False, label="IP Address", help_text="Exact IP address.")
+    lease_state = forms.ChoiceField(
+        required=False,
+        label="State",
+        choices=[("", "---------")] + list(DHCPLeaseStateChoices.CHOICES),
+        help_text="Filter by lease state (e.g. Declined for address conflicts).",
+    )
     scope = DynamicModelChoiceField(
         queryset=models.DHCPScope.objects.all(),
         required=False,
@@ -813,6 +820,7 @@ class DHCPLeaseFilterForm(NautobotFilterForm):
     fields = [
         "q",
         "address",
+        "lease_state",
         "scope",
         "hostname",
     ]

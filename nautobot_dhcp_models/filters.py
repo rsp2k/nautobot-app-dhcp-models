@@ -10,8 +10,8 @@ from nautobot_dhcp_models import models
 from nautobot_dhcp_models.bitemporal import BITEMPORAL_ENABLED
 
 
-def _ip_aware_search(text_fields, ip_lookup):
-    """Build a ``q`` search method: text icontains OR an exact address match.
+def _ip_aware_search(text_fields, ip_lookup, mac_field=None):
+    """Build a ``q`` search method: text icontains OR an exact address / MAC match.
 
     A lease/reservation address is a binary (or related) field the default text
     SearchFilter can't reach, so typing an IP into the search box -- "who has
@@ -19,6 +19,10 @@ def _ip_aware_search(text_fields, ip_lookup):
     ORs the usual text fields with an exact address match, but only when the term
     parses as an IP: packing a non-IP string into the binary field would raise, so
     a plain hostname term skips the address clause.
+
+    When ``mac_field`` is given, the term is also matched in its canonical MAC form,
+    so a MAC pasted with any separator style (``AA-BB-CC-DD-EE-FF``, ``aabb.ccdd.eeff``)
+    finds the colon-lowercase value the store keeps.
     """
 
     def _search(queryset, name, value):  # noqa: ARG001
@@ -33,6 +37,12 @@ def _ip_aware_search(text_fields, ip_lookup):
             condition |= Q(**{ip_lookup: value})
         except ValueError:
             pass
+        if mac_field:
+            from nautobot_dhcp_models.ssot.helpers import normalize_mac  # noqa: PLC0415
+
+            normalized = normalize_mac(value)
+            if normalized != value.lower():
+                condition |= Q(**{f"{mac_field}__icontains": normalized})
         return queryset.filter(condition)
 
     return _search
@@ -252,7 +262,9 @@ class DHCPReservationFilterSet(BitemporalFilterSetMixin, NautobotFilterSet):
     # ip_address is a FK to IPAM's IPAddress; reach its host through __host so the
     # search box and the address filter work on the IP string, not the pk.
     q = django_filters.CharFilter(
-        method=_ip_aware_search(["hostname", "mac_address", "description"], "ip_address__host"),
+        method=_ip_aware_search(
+            ["hostname", "mac_address", "description"], "ip_address__host", mac_field="mac_address"
+        ),
         label="Search",
     )
     address = django_filters.CharFilter(method=_exact_ip_filter("ip_address__host"), label="IP Address")
@@ -345,7 +357,7 @@ class DHCPLeaseFilterSet(BitemporalFilterSetMixin, NautobotFilterSet):
     """Filter for DHCPLease."""
 
     q = django_filters.CharFilter(
-        method=_ip_aware_search(["hostname", "mac_address", "description"], "ip_address"),
+        method=_ip_aware_search(["hostname", "mac_address", "description"], "ip_address", mac_field="mac_address"),
         label="Search",
     )
     # Dedicated, combinable exact-IP filter (the search box handles IP too, but this
