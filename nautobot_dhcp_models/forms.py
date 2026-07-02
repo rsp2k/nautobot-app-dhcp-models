@@ -397,12 +397,26 @@ class DHCPScopeFilterForm(NautobotFilterForm):
         choices=[("", "---------")] + list(DHCPScopeStateChoices.CHOICES),
         label="State",
     )
+    min_utilization = forms.IntegerField(
+        required=False,
+        min_value=0,
+        max_value=100,
+        label="Min utilization %",
+    )
+    max_utilization = forms.IntegerField(
+        required=False,
+        min_value=0,
+        max_value=100,
+        label="Max utilization %",
+    )
     model = models.DHCPScope
     fields = [
         "q",
         "name",
         "server",
         "state",
+        "min_utilization",
+        "max_utilization",
     ]
 
 

@@ -209,6 +209,29 @@ class DHCPScopeFilterSet(BitemporalFilterSetMixin, NautobotFilterSet):
         }
     )
 
+    min_utilization = django_filters.NumberFilter(method="filter_min_utilization", label="Min utilization %")
+    max_utilization = django_filters.NumberFilter(method="filter_max_utilization", label="Max utilization %")
+
+    def _annotated_util(self, queryset):
+        # The API viewset binds this same filterset to an un-annotated queryset,
+        # so annotate on demand; a plain field_name='utilization_anno' would raise.
+        if "utilization_anno" in queryset.query.annotations:
+            return queryset
+        return queryset.with_utilization()
+
+    def filter_min_utilization(self, queryset, name, value):  # noqa: ARG002
+        """Keep scopes at or above ``value`` percent utilization."""
+        # NULL utilization (IPv6 / pool-less v4) fails __gte in SQL and drops out.
+        if value in (None, "") or not BITEMPORAL_ENABLED:
+            return queryset
+        return self._annotated_util(queryset).filter(utilization_anno__gte=value)
+
+    def filter_max_utilization(self, queryset, name, value):  # noqa: ARG002
+        """Keep scopes at or below ``value`` percent utilization."""
+        if value in (None, "") or not BITEMPORAL_ENABLED:
+            return queryset
+        return self._annotated_util(queryset).filter(utilization_anno__lte=value)
+
     class Meta:
         """Meta attributes for filter."""
 

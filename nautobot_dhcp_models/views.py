@@ -1,11 +1,13 @@
 """DHCP Plugin Views."""
 
+from django.db.models import F
 from nautobot.apps import views
 from nautobot.apps.ui import (
     ObjectDetailContent,
     ObjectFieldsPanel,
     ObjectsTablePanel,
     SectionChoices,
+    StatsPanel,
 )
 
 from nautobot_dhcp_models.api.serializers import (
@@ -142,6 +144,23 @@ class DHCPServerUIViewSet(views.NautobotUIViewSet):
                 label="DHCP Server",
                 fields="__all__",
                 exclude_fields=_BITEMPORAL_EXCLUDE,
+                ignore_nonexistent_fields=True,
+            ),
+            # Right column rollups: clickable child-object counts, then the
+            # one-query IPv4 capacity aggregate off the SQL utilization annotation.
+            StatsPanel(
+                section=SectionChoices.RIGHT_HALF,
+                weight=150,
+                label="At a Glance",
+                filter_name="server",
+                related_models=[DHCPScope, DHCPSharedNetwork, DHCPClientClass],
+            ),
+            ObjectFieldsPanel(
+                section=SectionChoices.RIGHT_HALF,
+                weight=160,
+                label="Capacity",
+                # @property names are valid in an explicit fields list.
+                fields=["scope_capacity_display", "near_full_scope_display"],
                 ignore_nonexistent_fields=True,
             ),
             ObjectsTablePanel(
@@ -327,6 +346,17 @@ class DHCPScopeUIViewSet(views.NautobotUIViewSet):
     queryset = DHCPScope.objects.select_related("server", "prefix", "shared_network").prefetch_related(
         "pools", "exclusions"
     )
+
+    def get_queryset(self):
+        """Annotate the SQL utilization so list/filter/sort read it without a per-row walk.
+
+        ``with_utilization`` adds pool_capacity/active_leases/utilization columns
+        (all NULL off Postgres, matching the Python properties). Aliasing
+        ``_active_lease_count`` from the annotation lets DHCPScope.active_lease_count
+        serve the utilization bar in O(1) instead of one lease query per row.
+        """
+        return super().get_queryset().with_utilization().annotate(_active_lease_count=F("active_leases_anno"))
+
     table_class = DHCPScopeTable
     object_detail_content = ObjectDetailContent(
         panels=(

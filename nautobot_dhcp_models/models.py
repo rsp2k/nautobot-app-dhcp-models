@@ -15,10 +15,27 @@ adapters write through ``objects.create()``/``save()``/``amend()`` and are safe.
 """
 
 import ipaddress
+from functools import cached_property
 
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator
-from django.db import models
+from django.db import connection, models
+from django.db.models import (
+    BigIntegerField,
+    Case,
+    Count,
+    ExpressionWrapper,
+    F,
+    FloatField,
+    Func,
+    OuterRef,
+    Q,
+    Subquery,
+    Sum,
+    Value,
+    When,
+)
+from django.db.models.functions import Cast, Coalesce, Greatest, Round
 from nautobot.apps.constants import CHARFIELD_MAX_LENGTH
 from nautobot.apps.models import OrganizationalModel, PrimaryModel, extras_features
 from nautobot.core.models.managers import BaseManager
@@ -49,6 +66,10 @@ from nautobot_dhcp_models.choices import (
 
 IPV4 = IPAddressVersionChoices.VERSION_4
 IPV6 = IPAddressVersionChoices.VERSION_6
+
+# Utilization percent at/above which a scope is flagged "near capacity". Mirrored
+# by the utilization_graph danger band and the tables.py near-full badge.
+NEAR_FULL_THRESHOLD = 90
 
 # Identifier types valid for a DHCPv6 reservation (no MS client-id/circuit-id).
 V6_RESERVATION_IDENTIFIERS = (
@@ -92,6 +113,7 @@ def _validate_excluded_prefix(obj, base_length):
         raise ValidationError(
             {"excluded_prefix_length": f"Excluded prefix must be more specific than the delegation (> {base_length})."}
         )
+
 
 # Lease-time bounds (seconds): RFC 2131 uses a 32-bit unsigned field.
 LEASE_TIME_VALIDATORS = [MinValueValidator(1), MaxValueValidator(4294967295)]
@@ -241,6 +263,55 @@ class DHCPServer(VendorContextMixin, PrimaryModel):
 
     def __str__(self):
         return self.name
+
+    # --- Server-wide capacity rollups (at-a-glance panel) --------------------
+    # One SQL aggregate over this server's scopes via the with_utilization()
+    # annotation, so a server with hundreds of scopes rolls up in a single query
+    # instead of a Python walk. IPv6 / pool-less scopes contribute NULL capacity
+    # and are ignored by Sum/Count, matching DHCPScope.utilization's contract.
+
+    @cached_property
+    def scope_rollup(self):
+        """Aggregate scope_count / pool_capacity / active_leases / near_full for this server."""
+        return (
+            DHCPScope.objects.filter(server=self)
+            .with_utilization()
+            .aggregate(
+                scope_count=Count("pk"),
+                pool_capacity=Coalesce(Sum("pool_capacity_anno"), Value(0)),
+                active_leases=Coalesce(Sum("active_leases_anno"), Value(0)),
+                near_full=Count("pk", filter=Q(utilization_anno__gte=NEAR_FULL_THRESHOLD)),
+            )
+        )
+
+    @property
+    def overall_utilization(self):
+        """Server-wide active-leases-over-capacity percent, or None when no IPv4 pool."""
+        rollup = self.scope_rollup
+        if not rollup["pool_capacity"]:
+            return None
+        return round(rollup["active_leases"] / rollup["pool_capacity"] * 100, 1)
+
+    @property
+    def scope_capacity_display(self):
+        """Human-readable server capacity line, e.g. '31.2% (1,204 / 3,858 addresses)'."""
+        if self.overall_utilization is None:
+            return "No IPv4 pools defined"
+        rollup = self.scope_rollup
+        return f"{self.overall_utilization}% ({rollup['active_leases']:,} / {rollup['pool_capacity']:,} addresses)"
+
+    @property
+    def near_full_scope_count(self):
+        """Number of this server's scopes at or above NEAR_FULL_THRESHOLD."""
+        return self.scope_rollup["near_full"]
+
+    @property
+    def near_full_scope_display(self):
+        """Readable near-full rollup for the capacity panel."""
+        n = self.near_full_scope_count
+        if n:
+            return f"{n} scope(s) at or above {NEAR_FULL_THRESHOLD}%"
+        return f"All scopes below {NEAR_FULL_THRESHOLD}%"
 
 
 @extras_features("custom_fields", "custom_validators", "export_templates", "graphql", "relationships", "webhooks")
@@ -489,6 +560,134 @@ class DHCPSharedNetwork(VendorContextMixin, BitemporalMixin, PrimaryModel):
         return f"{self.name} @ {self.server}"
 
 
+# --- SQL-side utilization annotation helpers -------------------------------
+# VarbinaryIPField stores addresses as Postgres ``bytea`` -- 4 bytes for IPv4,
+# 16 for IPv6. These build the same capacity/utilization figures the DHCPScope
+# Python properties compute, but in SQL so a list view annotates them in one
+# query instead of firing per-row property lookups. Only IPv4 (4-byte) rows are
+# well-defined here; IPv6 and pool-less scopes annotate NULL by design.
+
+
+def _ipv4_bytea_to_int(field_name):
+    """Big-endian 4-byte ``bytea`` IPv4 address -> integer expression.
+
+    The high byte is cast to ``bigint`` BEFORE the ``* 16777216`` shift; left in
+    ``int4`` it overflows Postgres' signed 32-bit integer for any first octet
+    above 127 (``NumericValueOutOfRange``).
+    """
+
+    def octet(i):
+        return Cast(
+            Func(F(field_name), Value(i), function="get_byte", output_field=BigIntegerField()),
+            BigIntegerField(),
+        )
+
+    return octet(0) * Value(16777216) + octet(1) * Value(65536) + octet(2) * Value(256) + octet(3)
+
+
+def _ipv4_range_size_expr():
+    """Inclusive address count of a (start_address, end_address) IPv4 range."""
+    return ExpressionWrapper(
+        _ipv4_bytea_to_int("end_address") - _ipv4_bytea_to_int("start_address") + Value(1),
+        output_field=BigIntegerField(),
+    )
+
+
+def _ipv4_range_sum_subquery(model):
+    """Per-scope Sum of IPv4 range sizes for a start/end-address child model.
+
+    ``model.objects`` carries the bitemporal current-belief filter, matching the
+    reverse-relation traversal the Python properties use. Only 4-byte rows are
+    summed; a v6 scope's pools contribute nothing here (the scope-level Case
+    gates the whole result to NULL anyway).
+    """
+    return Subquery(
+        model.objects.filter(scope=OuterRef("pk"))
+        .annotate(_addr_len=Func(F("start_address"), function="length", output_field=BigIntegerField()))
+        .filter(_addr_len=4)
+        .values("scope")
+        .annotate(_total=Sum(_ipv4_range_size_expr()))
+        .values("_total"),
+        output_field=BigIntegerField(),
+    )
+
+
+class DHCPScopeQuerySet(BitemporalQuerySet):
+    """Scope queryset with the SQL-side operational-rollup annotation."""
+
+    def with_utilization(self):
+        """Annotate ``active_leases_anno``, ``pool_capacity_anno``, ``utilization_anno``.
+
+        Mirrors the ``DHCPScope.active_lease_count`` / ``pool_capacity`` /
+        ``utilization`` properties in SQL:
+
+        - ``active_leases_anno`` -- count of current ACTIVE leases (0 if none).
+        - ``pool_capacity_anno`` -- sum of pool sizes minus exclusion sizes,
+          clamped at 0; NULL for IPv6 scopes (only IPv4 is computed in SQL).
+        - ``utilization_anno``   -- ``round(active / capacity * 100, 1)``, or
+          NULL when capacity is 0 / undefined (no pool) or the scope is IPv6.
+
+        The capacity math uses Postgres ``get_byte``/``length``; on any other
+        backend annotate all three columns NULL so sort/filter/rollup paths still
+        find the fields instead of raising.
+        """
+        if connection.vendor != "postgresql":
+            return self.annotate(
+                active_leases_anno=Value(None, output_field=BigIntegerField()),
+                pool_capacity_anno=Value(None, output_field=BigIntegerField()),
+                utilization_anno=Value(None, output_field=FloatField()),
+            )
+        active_leases = Subquery(
+            DHCPLease.objects.filter(scope=OuterRef("pk"), lease_state=DHCPLeaseStateChoices.ACTIVE)
+            .values("scope")
+            .annotate(_n=Count("pk"))
+            .values("_n"),
+            output_field=BigIntegerField(),
+        )
+        capacity = Greatest(
+            Coalesce(_ipv4_range_sum_subquery(DHCPPool), Value(0))
+            - Coalesce(_ipv4_range_sum_subquery(DHCPExclusion), Value(0)),
+            Value(0),
+            output_field=BigIntegerField(),
+        )
+        return self.annotate(
+            active_leases_anno=Coalesce(active_leases, Value(0)),
+            pool_capacity_anno=Case(
+                When(family=IPV4, then=capacity),
+                default=Value(None),
+                output_field=BigIntegerField(),
+            ),
+        ).annotate(
+            utilization_anno=Case(
+                When(
+                    Q(family=IPV4) & Q(pool_capacity_anno__gt=0),
+                    then=Round(
+                        Cast(F("active_leases_anno") * Value(100.0), FloatField())
+                        / Cast(F("pool_capacity_anno"), FloatField()),
+                        1,
+                    ),
+                ),
+                default=Value(None),
+                output_field=FloatField(),
+            )
+        )
+
+
+class DHCPScopeManager(BaseManager.from_queryset(DHCPScopeQuerySet)):
+    """Default manager: current-belief scopes plus ``with_utilization()``."""
+
+    def get_queryset(self):
+        """Return only current-belief rows (open ``recorded_during``) on Postgres."""
+        qs = super().get_queryset()
+        if BITEMPORAL_ENABLED:
+            return qs.filter(recorded_during__upper_inf=True)
+        return qs
+
+
+class DHCPScopeAllVersionsManager(BaseManager.from_queryset(DHCPScopeQuerySet)):
+    """Every belief row, with ``with_utilization()`` available too."""
+
+
 @extras_features(*COMMON_EXTRAS)
 class DHCPScope(VendorContextMixin, BitemporalMixin, PrimaryModel):
     """A DHCP scope/subnet -- Kea subnet4 / MS scope. The central model.
@@ -680,6 +879,9 @@ class DHCPScope(VendorContextMixin, BitemporalMixin, PrimaryModel):
         help_text="Classes to additionally evaluate (Kea require-client-classes / evaluate-additional-classes).",
     )
 
+    objects = DHCPScopeManager()
+    all_versions = DHCPScopeAllVersionsManager()
+
     class Meta:
         if not BITEMPORAL_ENABLED:
             unique_together = [["server", "prefix"]]
@@ -763,10 +965,7 @@ class DHCPScope(VendorContextMixin, BitemporalMixin, PrimaryModel):
         """Map of lease_state -> count for this scope's current leases."""
         from django.db.models import Count
 
-        return {
-            row["lease_state"]: row["n"]
-            for row in self.leases.values("lease_state").annotate(n=Count("pk"))
-        }
+        return {row["lease_state"]: row["n"] for row in self.leases.values("lease_state").annotate(n=Count("pk"))}
 
     def get_utilization(self):
         """Return active-leases-over-capacity as Nautobot's UtilizationData namedtuple.
@@ -847,9 +1046,7 @@ class DHCPPool(VendorContextMixin, BitemporalMixin, PrimaryModel):
         for field in ("start_address", "end_address"):
             fam = _ip_family(getattr(self, field))
             if fam is not None and fam != self.scope.family:
-                raise ValidationError(
-                    {field: f"Address is IPv{fam} but the scope is IPv{self.scope.family}."}
-                )
+                raise ValidationError({field: f"Address is IPv{fam} but the scope is IPv{self.scope.family}."})
 
     def save(self, *args, **kwargs):
         """Validate (incl. family inheritance) on direct ORM writes."""
@@ -888,9 +1085,7 @@ class DHCPExclusion(BitemporalMixin, PrimaryModel):
         for field in ("start_address", "end_address"):
             fam = _ip_family(getattr(self, field))
             if fam is not None and fam != self.scope.family:
-                raise ValidationError(
-                    {field: f"Address is IPv{fam} but the scope is IPv{self.scope.family}."}
-                )
+                raise ValidationError({field: f"Address is IPv{fam} but the scope is IPv{self.scope.family}."})
 
     def save(self, *args, **kwargs):
         """Validate (incl. family inheritance) on direct ORM writes."""
@@ -1352,9 +1547,7 @@ class DHCPPrefixDelegationPool(VendorContextMixin, BitemporalMixin, PrimaryModel
             raise ValidationError({"scope": "Prefix delegation is IPv6-only; the scope must be an IPv6 scope."})
         if self.delegated_length is not None and self.prefix_length is not None:
             if self.delegated_length < self.prefix_length:
-                raise ValidationError(
-                    {"delegated_length": "Delegated length must be >= the delegating prefix length."}
-                )
+                raise ValidationError({"delegated_length": "Delegated length must be >= the delegating prefix length."})
         _validate_excluded_prefix(self, self.delegated_length)
 
     def save(self, *args, **kwargs):

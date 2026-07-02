@@ -1,12 +1,17 @@
 """Tables for nautobot_dhcp_models."""
 
 import django_tables2 as tables
+from django.db.models import F
 from nautobot.apps.tables import BaseTable, ButtonsColumn, ColoredLabelColumn, ToggleColumn
 
 from nautobot_dhcp_models import models
 
 # Active leases over pool capacity, rendered as the same bar IPAM prefixes use.
-SCOPE_UTILIZATION = """{% load helpers %}{% utilization_graph record.get_utilization %}"""
+# The bar already color-codes by band; the trailing badge is the explicit near-full
+# cue (icon + label, never color alone). record.utilization is None for pool-less
+# scopes, so the guard is required -- None >= 90 would raise. Literal 90 mirrors
+# models.NEAR_FULL_THRESHOLD; keep in sync with models.NEAR_FULL_THRESHOLD.
+SCOPE_UTILIZATION = """{% load helpers %}{% utilization_graph record.get_utilization %}{% if record.utilization and record.utilization >= 90 %} <span class="label label-danger" title="Near capacity (>=90%)"><span class="mdi mdi-alert-octagon"></span> Full</span>{% endif %}"""
 
 # Link a lease's address to its IPAM IPAddress when one exists (best-effort);
 # plain text otherwise (most dynamic-lease IPs aren't tracked in IPAM). Uses the
@@ -238,15 +243,25 @@ class DHCPScopeTable(BaseTable):
     server = tables.Column(linkify=True)
     prefix = tables.Column(linkify=True)
     state = tables.TemplateColumn(template_code=SCOPE_STATE_BADGE, verbose_name="State")
+    # Sort against the SQL annotation (TemplateColumn output isn't a real accessor).
+    # order_utilization below takes precedence and pins NULLs last both directions;
+    # this tuple stays as a harmless fallback.
     utilization = tables.TemplateColumn(
         template_code=SCOPE_UTILIZATION,
-        orderable=False,
+        order_by=("utilization_anno",),
         verbose_name="Utilization",
     )
     actions = ButtonsColumn(
         models.DHCPScope,
         buttons=("changelog", "edit", "delete"),
     )
+
+    # NULL utilization (IPv6 / no-pool) sorts LAST in both directions -- Postgres
+    # would otherwise float NULLs to the top on descending.
+    def order_utilization(self, queryset, is_descending):
+        """Sort by the utilization annotation, NULLs last in both directions."""
+        f = F("utilization_anno")
+        return queryset.order_by(f.desc(nulls_last=True) if is_descending else f.asc(nulls_last=True)), True
 
     class Meta(BaseTable.Meta):
         """Meta attributes."""
