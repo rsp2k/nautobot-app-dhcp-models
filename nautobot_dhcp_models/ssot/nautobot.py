@@ -188,6 +188,43 @@ def _resolve_scope(server_name: str, cidr: str):
     return DHCPScope.objects.get(server__name=server_name, prefix=prefix)
 
 
+def reparent_scope_children(old_scope_pk, new_scope_pk) -> int:
+    """Move a scope's children from a superseded belief to its successor after an amend.
+
+    A bitemporal ``amend()`` inserts the successor belief as a new row (new pk) and
+    leaves the prior belief holding the old pk. Child rows hard-FK that pk, so without
+    this they stay attached to the now-superseded belief and vanish from the current
+    scope (empty pools/leases, no capacity). Repoint the *current* child beliefs only
+    (``objects`` is current-filtered), so superseded child history is untouched. Returns
+    the number of child rows moved. A no-op when the pk didn't rotate (e.g. on MySQL,
+    where amend is a plain save).
+    """
+    if old_scope_pk == new_scope_pk:
+        return 0
+    from nautobot_dhcp_models.models import (
+        DHCPDelegatedPrefixReservation,
+        DHCPExclusion,
+        DHCPLease,
+        DHCPOption,
+        DHCPPool,
+        DHCPPrefixDelegationPool,
+        DHCPReservation,
+    )
+
+    moved = 0
+    for model in (
+        DHCPPool,
+        DHCPExclusion,
+        DHCPReservation,
+        DHCPOption,
+        DHCPLease,
+        DHCPPrefixDelegationPool,
+        DHCPDelegatedPrefixReservation,
+    ):
+        moved += model.objects.filter(scope_id=old_scope_pk).update(scope_id=new_scope_pk)
+    return moved
+
+
 _REDUNDANCY_FIELDS = (
     "mode",
     "mclt",
@@ -296,9 +333,7 @@ class NautobotDhcpServer(DhcpServer):
         from nautobot_dhcp_models.models import DHCPServer
 
         fields = ("vendor", "ad_authorized", *_SERVER_DAEMON_FIELDS, *_CONTEXT_FIELDS)
-        DHCPServer.objects.filter(name=self.name).update(
-            **{k: v for k, v in attrs.items() if k in fields}
-        )
+        DHCPServer.objects.filter(name=self.name).update(**{k: v for k, v in attrs.items() if k in fields})
         return super().update(attrs)
 
     def delete(self):
@@ -355,9 +390,7 @@ class NautobotDhcpRedundancyGroupMember(DhcpRedundancyGroupMember):
     def _resolve(self):
         from nautobot_dhcp_models.models import DHCPRedundancyGroupMember
 
-        return DHCPRedundancyGroupMember.objects.get(
-            group__name=self.group_name, server__name=self.server_name
-        )
+        return DHCPRedundancyGroupMember.objects.get(group__name=self.group_name, server__name=self.server_name)
 
     def update(self, attrs: dict[str, Any]):
         member = self._resolve()
@@ -426,7 +459,11 @@ class NautobotDhcpScope(DhcpScope):
         if "redundancy_group" in attrs:
             drift["redundancy_group"] = _resolve_redundancy_group(attrs["redundancy_group"])
         if drift:
+            old_pk = scope.pk
             scope.amend(**drift)
+            # amend rotates the pk on Postgres; keep the scope's children attached to
+            # the successor belief instead of orphaning them on the superseded row.
+            reparent_scope_children(old_pk, scope.pk)
         return super().update(attrs)
 
     def delete(self):
@@ -460,7 +497,9 @@ class NautobotDhcpPool(DhcpPool):
         )
         drift = {
             **({"description": attrs["description"]} if "description" in attrs else {}),
-            **({"require_client_classes": attrs["require_client_classes"]} if "require_client_classes" in attrs else {}),
+            **(
+                {"require_client_classes": attrs["require_client_classes"]} if "require_client_classes" in attrs else {}
+            ),
             **_context_drift(attrs),
         }
         if drift:
@@ -546,8 +585,15 @@ class NautobotDhcpReservation(DhcpReservation):
 
     def update(self, attrs: dict[str, Any]):
         fields = (
-            "identifier_type", "mac_address", "client_id", "duid", "hostname",
-            "reservation_type", "description", "client_classes", *_CONTEXT_FIELDS,
+            "identifier_type",
+            "mac_address",
+            "client_id",
+            "duid",
+            "hostname",
+            "reservation_type",
+            "description",
+            "client_classes",
+            *_CONTEXT_FIELDS,
         )
         drift = {k: v for k, v in attrs.items() if k in fields}
         if drift:
@@ -656,11 +702,12 @@ class NautobotDhcpOption(DhcpOption):
     def create(cls, adapter, ids: dict[str, Any], attrs: dict[str, Any]):
         from nautobot_dhcp_models.models import DHCPOption
 
-        parent = cls._parent_kwargs(
-            ids["server_name"], ids["scope_prefix"], ids["pd_pool_key"], ids["reservation_ip"]
-        )
+        parent = cls._parent_kwargs(ids["server_name"], ids["scope_prefix"], ids["pd_pool_key"], ids["reservation_ip"])
         optdef = _option_definition(
-            ids["code"], attrs.get("option_name", ""), attrs.get("data_type", "string"), space=attrs.get("space", "dhcp4")
+            ids["code"],
+            attrs.get("option_name", ""),
+            attrs.get("data_type", "string"),
+            space=attrs.get("space", "dhcp4"),
         )
         DHCPOption.objects.create(
             option_definition=optdef,
@@ -719,8 +766,13 @@ class NautobotDhcpPrefixDelegationPool(DhcpPrefixDelegationPool):
         )
 
     def update(self, attrs: dict[str, Any]):
-        fields = ("excluded_prefix", "excluded_prefix_length", "description",
-                  "require_client_classes", *_CONTEXT_FIELDS)
+        fields = (
+            "excluded_prefix",
+            "excluded_prefix_length",
+            "description",
+            "require_client_classes",
+            *_CONTEXT_FIELDS,
+        )
         drift = {k: v for k, v in attrs.items() if k in fields}
         if "excluded_prefix" in drift:
             drift["excluded_prefix"] = drift["excluded_prefix"] or None
@@ -765,9 +817,17 @@ class NautobotDhcpDelegatedPrefixReservation(DhcpDelegatedPrefixReservation):
         )
 
     def update(self, attrs: dict[str, Any]):
-        fields = ("identifier_type", "duid", "mac_address", "hostname",
-                  "excluded_prefix", "excluded_prefix_length", "description",
-                  "client_classes", *_CONTEXT_FIELDS)
+        fields = (
+            "identifier_type",
+            "duid",
+            "mac_address",
+            "hostname",
+            "excluded_prefix",
+            "excluded_prefix_length",
+            "description",
+            "client_classes",
+            *_CONTEXT_FIELDS,
+        )
         drift = {k: v for k, v in attrs.items() if k in fields}
         if "excluded_prefix" in drift:
             drift["excluded_prefix"] = drift["excluded_prefix"] or None
