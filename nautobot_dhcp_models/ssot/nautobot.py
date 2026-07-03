@@ -459,11 +459,9 @@ class NautobotDhcpScope(DhcpScope):
         if "redundancy_group" in attrs:
             drift["redundancy_group"] = _resolve_redundancy_group(attrs["redundancy_group"])
         if drift:
-            old_pk = scope.pk
+            # amend() rotates the scope's pk and re-parents its children onto the
+            # successor belief itself (BitemporalMixin._reparent_amend_children).
             scope.amend(**drift)
-            # amend rotates the pk on Postgres; keep the scope's children attached to
-            # the successor belief instead of orphaning them on the superseded row.
-            reparent_scope_children(old_pk, scope.pk)
         return super().update(attrs)
 
     def delete(self):

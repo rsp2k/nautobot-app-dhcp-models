@@ -180,6 +180,13 @@ class BitemporalMixin(models.Model):
     real-world change. See the module docstring for the mutation contract.
     """
 
+    # Reverse-relation accessor names whose child rows hard-FK this row's pk.
+    # amend() inserts the successor under a NEW pk, so without re-parenting these
+    # the children stay stranded on the now-superseded belief. Subclasses that own
+    # children (e.g. DHCPScope -> pools/leases) list them here; see
+    # _reparent_amend_children. Empty for leaf models (leases, options).
+    _amend_child_relations: tuple = ()
+
     if BITEMPORAL_ENABLED:
         valid_during = DateTimeRangeField(
             default=_open_belief_window,
@@ -502,6 +509,32 @@ class BitemporalMixin(models.Model):
             self.save()
         finally:
             self._bitemporal_amend_insert = False
+
+        # 4. Re-parent children off the now-superseded prior belief onto this
+        # successor. The pk just rotated (prior_pk -> self.pk); child rows still
+        # FK prior_pk and would otherwise vanish from the current parent.
+        self._reparent_amend_children(prior_pk)
+
+    def _reparent_amend_children(self, prior_pk) -> int:
+        """Move declared child rows from a superseded belief (``prior_pk``) to this successor.
+
+        A child hard-FKs a specific parent belief-row pk. Since ``amend()`` inserts the
+        successor under a new pk, children left pointing at the prior belief silently drop
+        out of the current parent (empty pools/leases, no capacity). For each relation named
+        in ``_amend_child_relations`` this repoints the *current* child beliefs only
+        (``objects`` is current-filtered), leaving superseded child history untouched. This
+        is a referential fixup, not a belief revision -- the child's own fields are unchanged
+        -- so it stays within the append-only contract. Returns the number of rows moved.
+        """
+        if not self._amend_child_relations or prior_pk == self.pk:
+            return 0
+        wanted = set(self._amend_child_relations)
+        moved = 0
+        for rel in type(self)._meta.related_objects:
+            if rel.get_accessor_name() in wanted:
+                fk = rel.field.name
+                moved += rel.related_model.objects.filter(**{fk: prior_pk}).update(**{fk: self.pk})
+        return moved
 
     # -------------------------------------------------------- history accessors
 

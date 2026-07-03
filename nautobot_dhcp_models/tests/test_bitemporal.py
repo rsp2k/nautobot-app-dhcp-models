@@ -376,3 +376,56 @@ class BackendConsistencyTests(TestCase):
                 self.assertIn(field, names)
             else:
                 self.assertNotIn(field, names)
+
+
+@unittest.skipUnless(BITEMPORAL_ENABLED, "Bitemporal features require PostgreSQL")
+class AmendReparentsChildrenTests(TestCase):
+    """amend() rotates the parent pk; its children must follow to the successor belief."""
+
+    @classmethod
+    def setUpTestData(cls):
+        setup_dhcp_fixtures(cls)
+
+    def test_scope_amend_carries_children_to_successor(self):
+        pool = models.DHCPPool.objects.create(scope=self.scope, start_address="10.0.0.20", end_address="10.0.0.30")
+        models.DHCPReservation.objects.create(scope=self.scope, ip_address=self.ip1, mac_address="aa:bb:cc:dd:ee:22")
+        old_pk = self.scope.pk
+
+        scope = models.DHCPScope.objects.get(pk=old_pk)
+        scope.amend(description="capacity note")
+        self.assertNotEqual(scope.pk, old_pk)  # pk rotated onto the successor
+
+        # Children now hang off the successor belief, not the superseded one.
+        self.assertEqual(scope.pools.count(), 1)
+        self.assertEqual(scope.reservations.count(), 1)
+        pool.refresh_from_db()
+        self.assertEqual(pool.scope_id, scope.pk)
+        self.assertEqual(models.DHCPPool.objects.filter(scope_id=old_pk).count(), 0)
+
+    def test_shared_network_amend_carries_scopes(self):
+        sn = models.DHCPSharedNetwork.objects.create(server=self.server, name="campus")
+        member = models.DHCPScope.objects.get(pk=self.scope2.pk)
+        member.amend(shared_network=sn)  # scope2 joins the shared network
+
+        old_sn_pk = sn.pk
+        sn = models.DHCPSharedNetwork.objects.get(pk=old_sn_pk)
+        self.assertEqual(sn.scopes.count(), 1)
+        sn.amend(description="renamed link")
+        self.assertNotEqual(sn.pk, old_sn_pk)
+        self.assertEqual(sn.scopes.count(), 1)  # member scope followed the successor
+
+    def test_amend_leaves_superseded_child_history_untouched(self):
+        # A child with its own belief history keeps that history; only the current
+        # child belief is repointed, superseded child rows are left alone.
+        res = models.DHCPReservation.objects.create(
+            scope=self.scope, ip_address=self.ip1, mac_address="aa:bb:cc:dd:ee:33"
+        )
+        res.amend(hostname="host-a")  # child now has 2 belief rows (1 superseded, 1 current)
+        old_scope_pk = self.scope.pk
+
+        scope = models.DHCPScope.objects.get(pk=old_scope_pk)
+        scope.amend(description="drift")
+
+        # current reservation belief followed the scope; total belief rows preserved.
+        self.assertEqual(scope.reservations.count(), 1)
+        self.assertEqual(models.DHCPReservation.all_versions.filter(ip_address=self.ip1).count(), 2)

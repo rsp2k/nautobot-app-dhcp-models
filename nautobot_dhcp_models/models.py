@@ -504,6 +504,9 @@ class DHCPSharedNetwork(VendorContextMixin, BitemporalMixin, PrimaryModel):
     """Grouping of subnets on one physical link -- Kea shared-network / MS superscope."""
 
     natural_key_field_names = ("server", "name")
+    # Amending a shared network rotates its pk; re-parent member scopes onto the
+    # successor belief (see BitemporalMixin._reparent_amend_children).
+    _amend_child_relations = ("scopes",)
 
     server = models.ForeignKey(to=DHCPServer, on_delete=models.PROTECT, related_name="shared_networks")
     name = models.CharField(max_length=CHARFIELD_MAX_LENGTH, help_text="Shared-network / superscope name.")
@@ -697,6 +700,17 @@ class DHCPScope(VendorContextMixin, BitemporalMixin, PrimaryModel):
     """
 
     natural_key_field_names = ("server", "prefix")
+    # Children FK a scope belief-row pk; amend() rotates that pk, so re-parent them
+    # onto the successor belief (see BitemporalMixin._reparent_amend_children).
+    _amend_child_relations = (
+        "pools",
+        "exclusions",
+        "reservations",
+        "options",
+        "leases",
+        "pd_pools",
+        "delegated_prefix_reservations",
+    )
 
     server = models.ForeignKey(to=DHCPServer, on_delete=models.PROTECT, related_name="scopes")
     prefix = models.ForeignKey(
